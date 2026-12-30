@@ -425,6 +425,10 @@ func Run(version string, showMain bool, link string) error {
 	// magpie before, which hands it the gateway (handover.go).
 	startExe, _ = update.Executable()
 	handoverHost.Store(true)
+	// Keep direct SSH sessions alive across desktop gateway handovers.
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		desktopSharing.keeper = ShareKeeperCommand
+	}
 	pausable.Store(true) // the gateway paused from its menu (gatewaypause.go)
 	before := 0
 	if startExe != "" {
@@ -523,6 +527,7 @@ func Run(version string, showMain bool, link string) error {
 			defer applog.Ended("quit")
 			unhookNoActivate()
 			stopEfficiencyMode()
+			desktopSharing.stop(true)
 			stopServing()
 			proc.EndProbes()
 			if handedOver.Load() {
@@ -568,6 +573,10 @@ func Run(version string, showMain bool, link string) error {
 	if Started != nil {
 		h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { Started() })
 	}
+	// Only the primary desktop may own the direct SSH listener.
+	h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go desktopSharing.start(true)
+	})
 	h.installArtifactDesktopHost()
 
 	onDock = func(s settings.Settings) { h.dock(s, h.MainShown()) }

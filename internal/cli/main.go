@@ -31,6 +31,7 @@ import (
 	"github.com/yetone/magpie/internal/fasttools"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/groupshare"
+	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/imagemcp"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/netproxy"
@@ -291,6 +292,10 @@ func Main(v string) {
 	// resolv.conf and asks this machine's port 53, where nothing answers
 	// (#2872)
 	androiddns.Install()
+	// The private sharing child must never start another desktop or gateway.
+	if len(os.Args) == 2 && os.Args[1] == gui.ShareKeeperCommand {
+		os.Exit(gui.RunShareKeeper())
+	}
 	if coderun.Helping() {
 		// internal: a run_code script, in a process of its own; it reads
 		// and writes no file of magpie's

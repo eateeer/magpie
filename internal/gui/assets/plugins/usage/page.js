@@ -1431,7 +1431,7 @@ function renderUsageMembers(members) {
     row.onclick = () => openMemberRequests(m.id);
     list.append(row);
   }
-  box.append(header, list, el("p", "usage-note", t("Included in oar. Only sessions linked to one DSH member are assigned.")));
+  box.append(header, list, el("p", "usage-note", t("Only sessions linked to one DSH member are assigned. These calls are already included in Usage.")));
 }
 
 function renderUsage() {
@@ -4333,6 +4333,17 @@ function ledHeatTip(x, metric = ledHeatMetric, provider = new URLSearchParams(le
   tip.append(el("span", "", parts.join(" · ")));
   return tip;
 }
+// Both Usage calendars grade the same filtered year, even in a narrow tray.
+// A sparse or flat series has no meaningful quartiles. Use at least 100 calls,
+// 10M tokens or $10 as its full scale so one small request stays on the light end.
+function usageHeatLevels(days, metric) {
+  const values = days.map((day) => day[metric]).filter((v) => Number.isFinite(v) && v > 0);
+  const floor = { calls: 100, tokens: 1e7, cost: 10 }[metric];
+  const peak = Math.max(floor, ...values);
+  if (values.length >= 8 && new Set(values).size >= 4 && peak > floor) return sessLevels(values);
+  return (v) => v > 0 ? Math.min(4, Math.max(1, Math.ceil(4 * v / peak - 1e-9))) : 0;
+}
+
 function drawLedHeat() {
   const box = $("#ledHeat"), h = ledHeat?.data;
   const at = new Map((h?.days || []).map((d) => [d.date, d]));
@@ -4344,8 +4355,7 @@ function drawLedHeat() {
     const x = at.get(sessISO(d)) || { calls: 0, tokens: 0, cost: 0 };
     days.push({ ...x, day: new Date(d) });
   }
-  const value = (x) => ledHeatMetric === "cost" ? x.cost : ledHeatMetric === "calls" ? x.calls : x.tokens;
-  const lv = sessLevels(days.map(value));
+  const lv = usageHeatLevels(h.days, ledHeatMetric);
   const seg = $("#ledHeatMetric");
   seg.replaceChildren();
   for (const [id, name] of LED_HEAT) {
@@ -4390,7 +4400,7 @@ function drawLedHeat() {
   const cells = grid.querySelectorAll("i");
   days.forEach((x, i) => {
     const c = cells[i];
-    c.className = "l" + lv(value(x));
+    c.className = "l" + lv(x[ledHeatMetric]);
     c.day = x;
   });
   const legend = box.querySelector(".heat-foot");
@@ -4446,7 +4456,7 @@ const heatGridOf = (days) => {
 // X: a heatmap like GitHub's, "also in the tray form"): as many weeks as its
 // card has room for, Monday on top, of the provider and computer picked
 // above, coloured by the tab's own Tokens / Cost / Requests switch, the days
-// graded among the ones shown. It is /api/usage/heatmap, the Requests tab's,
+// graded against the same year as Requests. It is /api/usage/heatmap, the Requests tab's,
 // read when a pick changes and otherwise at most once a minute; the tab's
 // own reads every 10s don't wait for it. No calls in its weeks, no card.
 let panelHeat = null, panelHeatAt = 0, panelHeatFlight = null; // flight: the picks being read
@@ -4496,12 +4506,11 @@ function panelHeatCard() {
   }
   if (!days.some((x) => x.calls > 0)) return card;
   const metric = panelUseMetric;
-  const value = (x) => metric === "cost" ? x.cost : metric === "calls" ? x.calls : x.tokens;
-  const lv = sessLevels(days.map(value));
+  const lv = usageHeatLevels(h.days, metric);
   const grid = heatGridOf(days);
   grid.setAttribute("aria-label", t("Usage heatmap"));
   grid.querySelectorAll("i").forEach((c, i) => {
-    c.className = "l" + lv(value(days[i]));
+    c.className = "l" + lv(days[i][metric]);
     c.day = days[i];
   });
   const tip = el("div", "heat-tip");

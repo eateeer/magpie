@@ -18,17 +18,26 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
-// openShareDB opens the local DSH session index without creating or changing it.
-func openShareDB() (*sql.DB, func()) {
+// shareRoot keeps the native host and both Usage readers on one DSH profile.
+func shareRoot() string {
 	root := appdir.Getenv("DSH_HOME")
 	if root == "" {
 		home, err := appdir.Home()
 		if err != nil {
-			return nil, nil
+			return ""
 		}
 		root = filepath.Join(home, ".dsh")
 	}
 	if !filepath.IsAbs(root) {
+		return ""
+	}
+	return filepath.Clean(root)
+}
+
+// openShareDB opens the local DSH session index without creating or changing it.
+func openShareDB() (*sql.DB, func()) {
+	root := shareRoot()
+	if root == "" {
 		return nil, nil
 	}
 	path := filepath.Join(root, "agent-remote", "server.db")
@@ -65,7 +74,15 @@ func shareOwners(ctx context.Context) shareIndex {
 func readShareOwners(ctx context.Context, db *sql.DB, remarks map[string]string) shareIndex {
 	// Duplicate sessions owned by one member are fine. A second owner,
 	// including a deleted one, makes attribution unsafe.
-	rows, err := db.QueryContext(ctx, `SELECT s.native_session_id, MIN(u.id), MIN(u.username)
+	// Older DSH databases have no agent metadata. Keep their oar history
+	// without guessing whether an ordinary Codex conversation belongs to DSH.
+	codex := "0"
+	var supported bool
+	if db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('acp_sessions') WHERE name='agent_id')
+		AND EXISTS(SELECT 1 FROM pragma_table_info('user') WHERE name='role')`).Scan(&supported) == nil && supported {
+		codex = "MIN(CASE WHEN s.agent_id='codex' AND u.role='user' THEN 1 ELSE 0 END)"
+	}
+	rows, err := db.QueryContext(ctx, `SELECT s.native_session_id, MIN(u.id), MIN(u.username), `+codex+`
 		FROM acp_sessions s LEFT JOIN user u ON u.id = s.user_id
 		WHERE s.native_session_id <> ''
 		GROUP BY s.native_session_id
@@ -78,10 +95,13 @@ func readShareOwners(ctx context.Context, db *sql.DB, remarks map[string]string)
 	owners := shareIndex{}
 	for rows.Next() {
 		var session, id, name string
-		if rows.Scan(&session, &id, &name) != nil {
+		var direct bool
+		if rows.Scan(&session, &id, &name, &direct) != nil {
 			return nil
 		}
-		owners[session] = shareIdentity(id, name, remarks)
+		owner := shareIdentity(id, name, remarks)
+		owner.codex = direct
+		owners[session] = owner
 	}
 	if rows.Err() != nil {
 		return nil
@@ -99,6 +119,7 @@ func shareIdentity(id, name string, remarks map[string]string) shareOwner {
 
 // shareOwner is the stable local choice for one DSH member, even after a rename.
 type shareOwner struct {
+	codex  bool   // All matching DSH sessions belong to a member running Codex.
 	ID     string `json:"id"`               // Opaque selection key used by the two Usage views.
 	Name   string `json:"name"`             // Current DSH login.
 	Remark string `json:"remark,omitempty"` // Local display label, never used to join requests.
@@ -107,11 +128,22 @@ type shareOwner struct {
 // shareIndex contains only unambiguous native session mappings.
 type shareIndex map[string]shareOwner
 
+// sharePicker joins the local roster to historical owners without creating
+// synthetic session IDs for people who have never made a request.
+type sharePicker struct {
+	shareIndex                           // Session attribution for decorating request rows.
+	roster     map[string]*sharePresence // All registered member logins.
+}
+
 // choices keeps the picker stable across changes of period, provider or page.
-func (idx shareIndex) choices() []shareOwner {
+func (p sharePicker) choices() []shareOwner {
 	seen := map[string]bool{}
 	var list []shareOwner
-	for _, owner := range idx {
+	for id, member := range p.roster {
+		list = append(list, member.shareOwner)
+		seen[id] = true
+	}
+	for _, owner := range p.shareIndex {
 		if !seen[owner.ID] {
 			list = append(list, owner)
 			seen[owner.ID] = true
@@ -123,9 +155,13 @@ func (idx shareIndex) choices() []shareOwner {
 	return list
 }
 
-// memberOf gives unassigned calls their own bucket, including absent IDs.
-func (idx shareIndex) memberOf(session string) shareOwner {
-	if owner, ok := idx[session]; ok {
+// memberOf resolves ownership after counting so a late DSH link fixes history.
+func (idx shareIndex) memberOf(key usage.ShareSession) shareOwner {
+	owner, ok := idx[key.Session]
+	if key.Codex && !owner.codex {
+		return shareOwner{ID: "other"}
+	}
+	if ok {
 		return owner
 	}
 	return shareOwner{ID: "unmatched"}
@@ -134,26 +170,29 @@ func (idx shareIndex) memberOf(session string) shareOwner {
 // keyOf uses the same session precedence as SessionModels. A call from an
 // unrelated agent never inherits the owner of an identical session string.
 func (idx shareIndex) keyOf(row *usage.Row) string {
-	if usage.ReportedAs(row.Agent) != "oar" || row.Source == "log" {
+	key, ok := usage.SharedSession(row.Agent, row.NativeSession, row.Session)
+	if !ok || row.Source == "log" {
 		return "other"
 	}
-	return idx.memberOf(cmp.Or(row.NativeSession, row.Session)).ID
+	return idx.memberOf(key).ID
 }
 
 // usageSelection combines the real session (DSH) and the effective session
 // (labels) before pagination, charting or CSV export. Ordinary unfiltered
 // reads keep the indexed fast path. An obsolete key never means all users.
-func usageSelection(w Windows, r *http.Request, list bool) (usage.In, shareIndex) {
+func usageSelection(w Windows, r *http.Request, list bool) (usage.In, sharePicker) {
 	q := r.URL.Query()
 	label := labelPick(q.Get("label"))
 	var owners shareIndex
-	var options shareIndex
+	var options sharePicker
 	key := q.Get("member")
 	web := isWeb(w)
 	if !web && (key != "" || list && q.Get("members") == "1") {
-		owners = shareOwners(r.Context())
 		if list {
-			options = owners
+			options.roster, owners = shareRoster(r.Context(), true)
+			options.shareIndex = owners
+		} else {
+			owners = shareOwners(r.Context())
 		}
 	}
 	if key == "" && label == nil {
@@ -170,7 +209,7 @@ func usageSelection(w Windows, r *http.Request, list bool) (usage.In, shareIndex
 	}, options
 }
 
-// shareUsage is a local breakdown of the oar row. The UI gets neither
+// shareUsage is a local breakdown of shared requests. The UI gets neither
 // native session IDs nor DSH credentials. A blank name means unmatched.
 type shareUsage struct {
 	ID         string        `json:"id,omitempty"`     // Only member rows link to the Requests tab.
@@ -207,16 +246,19 @@ func shareRank(a, b *shareUsage) int {
 // memberBreakdown resolves names after counting. A DSH rename or a newly linked session
 // takes effect on refresh even when the usage log did not change.
 func memberBreakdown(ctx context.Context, period usage.Period, zone *time.Location) []*shareUsage {
-	groups := usage.SessionModels("oar", period, zone)
+	groups := usage.SessionModels(period, zone)
 	if len(groups) == 0 {
 		return []*shareUsage{}
 	}
 	owners := shareOwners(ctx)
-	var members []*shareUsage
+	members := []*shareUsage{}
 	byID := map[string]*shareUsage{}
 	byModel := map[[2]string]*shareUsage{}
 	for key, counts := range groups {
-		owner := owners.memberOf(key.Session)
+		owner := owners.memberOf(key.ShareSession)
+		if owner.ID == "other" {
+			continue
+		}
 		member := byID[owner.ID]
 		if member == nil {
 			member = &shareUsage{Name: owner.Name, ID: owner.ID, Remark: owner.Remark}

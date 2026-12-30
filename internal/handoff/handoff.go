@@ -51,6 +51,10 @@ type Hello struct {
 
 // Meta comes with the socket handed over.
 type Meta struct {
+	// ShareSocket and ShareSecret admit a successor to the running desktop
+	// share. They only cross the same-user channel, never the pointer file.
+	ShareSocket string `json:"shareSocket,omitempty"`
+	ShareSecret string `json:"shareSecret,omitempty"`
 	// Addr is where the socket listens.
 	Addr string `json:"addr"`
 	// Callbacks is the unix socket where the magpie handing over answers

@@ -181,23 +181,23 @@ function panelUsageQuery() {
   return q.toString();
 }
 
-// A label is for display and search only. Including the login keeps equal
-// remarks distinct, and the same opaque ID drives every request selection.
+// A nickname replaces the login on screen. The opaque ID still selects the member.
 function usageMemberLabel(member) {
   if (!member?.name) return t("Unmatched oar");
-  return member.remark ? t("{remark} ({login})", { remark: member.remark, login: member.name }) : member.name;
+  return member.remark || member.name;
 }
 
 // The native session picker already handles search, focus and arrow keys.
 // An unavailable member stays selected until cleared, never silently widening
 // a filtered view or export to everyone's calls.
 function usageMemberPick(btn, members, value, choose) {
-  const opts = (members || []).map((m) => ({ v: m.id, name: usageMemberLabel(m), title: usageMemberLabel(m), note: "", raw: true }));
+  // The menu searches titles too, so the login still distinguishes identical nicknames.
+  const opts = (members || []).map((m) => ({ v: m.id, name: usageMemberLabel(m), title: m.name, note: "", raw: true }));
   if (web || (!opts.length && !value)) {
     btn.hidden = true;
     return;
   }
-  opts.push({ v: "other", name: t("Other sources (non-oar)"), note: "" },
+  opts.push({ v: "other", name: t("Other sources"), note: "" },
     { v: "unmatched", name: t("Unmatched oar"), note: "" });
   if (value && !opts.some((m) => m.v === value)) opts.unshift({ v: value, name: t("Unavailable"), note: "" });
   sessPick(btn, "All users", value, opts, "Shared members", choose);
@@ -206,6 +206,24 @@ function usageMemberPick(btn, members, value, choose) {
 }
 
 // Keep the member choice alongside the provider when opening the full ledger.
+function panelOpenUsage(hasMembers) {
+  const open = el("button", "text", t("Open Usage"));
+  open.type = "button";
+  open.dataset.feature = "usage";
+  if (hasMembers) {
+    // At narrow widths retain the action's name when only its icon fits.
+    open.title = open.textContent;
+    open.setAttribute("aria-label", open.title);
+    open.replaceChildren(el("span", "", open.title), svg(OUT, 16));
+  }
+  open.onclick = (e) => {
+    api("window/main?" + new URLSearchParams({ view: "usage", tab: "requests", ...(panelUseProvider ? { provider: panelUseProvider } : {}), ...(panelUseComputer ? { computer: panelUseComputer } : {}), ...(panelUseMember ? { member: panelUseMember, period: panelUsePeriod } : {}) }), {});
+    e.currentTarget.blur();
+  };
+  return open;
+}
+
+// A new member selection changes both the ledger and its live status.
 function panelMemberButton(l) {
   const btn = el("button", "sess-pick");
   btn.type = "button";
@@ -213,6 +231,8 @@ function panelMemberButton(l) {
   usageMemberPick(btn, l?.members, panelUseMember, (id) => {
     panelUseMember = id;
     panelUseDay = "";
+    // Drop the previous member's status as soon as the button changes.
+    window.panelUseActivity?.refresh();
     loadPanelUse().catch(statusErr);
   });
   return btn;

@@ -72,6 +72,10 @@ func quitNow(asked int64, now time.Time, wired int) bool {
 // user said not to ask (settings.QuitNoAsk, the question's "Don't ask
 // again"), or quitNow. A settings file that can't be read asks.
 func quitAtOnce(asked int64, now time.Time) bool {
+	// Restoring local routes cannot keep a friend's SSH connection alive.
+	if desktopSharing.managed() {
+		return quitNow(asked, now, 1)
+	}
 	if s, err := settings.LoadChecked(); err == nil && (s.QuitNoAsk || s.RestoreOnQuit) {
 		return true
 	}

@@ -52,7 +52,7 @@ function server(lang, posts, o) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state);
-    if (url.pathname === "/api/quit") return json({ agents: o.agents });
+    if (url.pathname === "/api/quit") return json({ agents: o.agents, sharing: o.sharing });
     if (req.method() === "POST" && url.pathname.startsWith("/api/agents/disconnect/")) { posts.push(url.pathname); return json(state); }
     if (req.method() === "POST" && url.pathname === "/api/quit/disconnect") {
       posts.push(url.pathname);
@@ -205,6 +205,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const text = await ask.textContent();
       assert.ok(text.includes(await tr("{agent} goes through magpie, so it stops working while magpie is closed.", { agent: "Codex" })));
       assert.ok(text.includes(await tr("Closing the window keeps magpie running in the system tray.")));
+    });
+
+    test(`${engine} ${lang}: direct sharing asks before quitting even with no local agents`, async (t) => {
+      const { page, posts, tr } = await open(t, { agents: [], sharing: true }, "MacIntel", "/?ask=quit", 420);
+      const ask = page.locator(".editor.quit-ask");
+      await ask.waitFor();
+      assert.ok((await ask.innerText()).includes(await tr("Quitting stops sharing and disconnects your friends.")));
+      assert.equal(await ask.locator(".quit-never, .quit-agents").count(), 0);
+      assert.deepEqual(posts, []);
+      await ask.locator(".bar button.primary").click();
+      await until(() => posts.length);
+      assert.deepEqual(posts, ["/api/window/quit?now=1"]);
     });
 
     test(`${engine} ${lang}: nothing connected any more quits at once`, async (t) => {

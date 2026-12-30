@@ -32,7 +32,7 @@ func TestShareHistoryRefresh(t *testing.T) {
 	Append(r)
 	for range 2 {
 		got := history.Last()
-		if len(got) != 2 || got["a"] != old.UnixMilli()+2000 || got["b"] != old.Add(time.Hour).UnixMilli()+2000 {
+		if len(got) != 2 || got[ShareSession{Session: "a"}] != old.UnixMilli()+2000 || got[ShareSession{Session: "b"}] != old.Add(time.Hour).UnixMilli()+2000 {
 			t.Fatal("old call or growing tail not preserved")
 		}
 		clear(got)

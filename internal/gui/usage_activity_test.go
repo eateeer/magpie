@@ -44,8 +44,8 @@ func TestUsageShareActivity(t *testing.T) {
 			t.Error("unexpected request")
 		}
 		w.Write([]byte(`{"object":"concurrency","active":[
-			{"agent":"oar","session":"session-one","started":"2026-01-20T10:25:00Z"},
-			{"agent":"oar","session":"session-one","started":"2026-01-20T10:26:00Z"},
+			{"agent":"oar","session":"session-one","phase":"slot","started":"2026-01-20T10:25:00Z"},
+			{"agent":"oar","session":"session-one","phase":"upstream","model":"live","started":"2026-01-20T10:26:00Z"},
 			{"agent":"codex","session":"session-two"},
 			{"agent":"oar","session":"conflict"}]}`))
 	}))
@@ -61,7 +61,7 @@ func TestUsageShareActivity(t *testing.T) {
 	usageRoutes(h, folderOnly{})
 	web := http.NewServeMux()
 	usageRoutes(web, webHost{})
-	for _, path := range []string{"GET /api/usage/share/activity", "POST /api/usage/share/remark"} {
+	for _, path := range []string{"GET /api/usage/share/activity", "POST /api/usage/share/remark", "GET /api/usage/share/service", "POST /api/usage/share/service"} {
 		method, url, _ := strings.Cut(path, " ")
 		w := httptest.NewRecorder()
 		web.ServeHTTP(w, httptest.NewRequest(method, url, nil))
@@ -97,7 +97,7 @@ func TestUsageShareActivity(t *testing.T) {
 	}
 	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(server.URL, "http://"))
 	got := get()
-	if len(got) != 3 || got["first"].Active != 2 || got["first"].Started == 0 || got["second"].Active != 0 || got["second"].Last != old.UnixMilli()+700 || got["empty"].Last != 0 {
+	if len(got) != 3 || got["first"].Active != 2 || got["first"].Queued != 1 || got["first"].Upstream != 1 || got["first"].Model != "live" || got["first"].Started == 0 || got["second"].Active != 0 || got["second"].Last != old.UnixMilli()+700 || got["empty"].Last != 0 {
 		t.Fatal("live or historical usage assigned to the wrong member")
 	}
 	// An edit changes the label in every native read without touching DSH.
@@ -119,6 +119,11 @@ func TestUsageShareActivity(t *testing.T) {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `"remark":"Studio"`) {
 			t.Fatalf("missing label on %s", path)
 		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/requests?members=1&period=all", nil))
+	if !strings.Contains(w.Body.String(), `"remark":"Spare"`) || strings.Contains(w.Body.String(), `"name":"owner"`) {
+		t.Fatal("picker must name members without sessions and exclude the host")
 	}
 	if get()["empty"].Remark != "Spare" {
 		t.Fatal("cannot name a member before a first request")
@@ -171,5 +176,58 @@ func TestUsageShareGatewayFailures(t *testing.T) {
 		if ok != (body == "idle") {
 			t.Fatalf("unexpected availability for %s", body)
 		}
+	}
+}
+
+// Direct Codex requests can share a session with older oar calls. A local
+// override, another agent, an owner login or an ambiguous mapping cannot.
+func TestShareNativeCodex(t *testing.T) {
+	sandboxHome(t)
+	root := t.TempDir()
+	t.Setenv("DSH_HOME", root)
+	dir := filepath.Join(root, "agent-remote")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE user(id TEXT PRIMARY KEY, username TEXT, role TEXT, banned INTEGER);
+		CREATE TABLE acp_sessions(native_session_id TEXT, user_id TEXT, agent_id TEXT);
+		INSERT INTO user VALUES ('u','member','user',0),('a','owner','admin',0);
+		INSERT INTO acp_sessions VALUES ('remote','u','codex'),('remote','u','codex'),
+		('mixed','u','codex'),('mixed','a','codex'),('local','a','codex'),('wrong','u','pi');`); err != nil {
+		t.Fatal(err)
+	}
+	// Test the same session as delivered by the loopback concurrency reader.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"object":"concurrency","active":[
+			{"agent":"codex","session":"remote","phase":"upstream","model":"live"},
+			{"agent":"codex","session":"mixed"},{"agent":"codex","session":"wrong"},
+			{"agent":"codex","session":"local"}]}`))
+	}))
+	defer server.Close()
+	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(server.URL, "http://"))
+	now := time.Now().Add(-time.Hour).Truncate(time.Second)
+	owners := shareOwners(t.Context())
+	id := shareIdentity("u", "member", nil).ID
+	for i, native := range []string{"remote", "mixed", "wrong", "local", "", "unknown"} {
+		r := usage.Record{Agent: "codex", Session: "remote", NativeSession: native, Time: now.Add(time.Duration(i) * time.Minute), Provider: "relay", Model: "m", Status: 200, Input: 7}
+		usage.Append(r)
+		var row usage.Row
+		row.Agent, row.Session, row.NativeSession = r.Agent, r.Session, native
+		if key := owners.keyOf(&row); i == 0 && key != id || i != 0 && key != "other" {
+			t.Errorf("wrong ledger attribution for case %d", i)
+		}
+	}
+	usage.Append(usage.Record{Agent: "oar", Session: "remote", Time: now.Add(-time.Minute), Provider: "relay", Model: "m", Status: 200, Input: 3})
+	if rows := memberBreakdown(t.Context(), usage.All, nil); len(rows) != 1 || rows[0].ID != id || rows[0].Calls != 2 || rows[0].Input != 10 || len(rows[0].Models) != 1 {
+		t.Error("native usage missing or unrelated usage counted")
+	}
+	got := readShareActivity(t.Context(), new(usage.ShareHistory))
+	if m := got.Members[id]; !got.Available || got.Unmatched != 0 || m == nil || m.Active != 1 || m.Upstream != 1 || m.Last != now.UnixMilli() {
+		t.Error("live or historical native usage missing")
 	}
 }

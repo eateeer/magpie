@@ -452,73 +452,131 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   }
 }
 
-// The DSH split stays inside the tray. Verify the native panel's actual
-// tab order, late replies, accurate cache toggle and keyboard disclosure.
+// Exercise an external listener, the handoff to the desktop, a one-time
+// invite, and a permission change that must preserve unavailable agents.
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": shared usage in the tray", async (t) => {
+  test(engine + ": direct sharing in the tray", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
-    // Treat labels from the server as text, including markup-looking names.
-    const model = { name: "<b>model</b>", calls: 2, input: 90, output: 10, cache_read: 300, cache_write: 20 };
-    const other = { name: "small", calls: 1, input: 5, output: 3, cache_read: 2, cache_write: 0 };
-    const member = { id: "a".repeat(32), name: "<i>example</i>", calls: 3, input: 95, output: 13, cache_read: 302, cache_write: 20, models: [model, other] };
-    const unknown = { ...other, name: "", models: [other] };
-    for (const [lang, title] of [["en", "Share stats"], ["zh", "共享统计"]]) {
+    for (const [lang, title] of [["en", "Direct sharing"], ["zh", "共享"]]) {
       const p = await browser.newPage({ viewport: { width: 380, height: 600 }, reducedMotion: "reduce" });
-      const errors = [], reads = [];
+      const errors = [], commands = [], reads = [];
       p.setDefaultTimeout(6000);
       p.setDefaultNavigationTimeout(60000);
       p.on("pageerror", (e) => errors.push(e.message));
-      await p.route("**/*", serve(lang, [], [], [], null, false));
-      // An idle roster is independent of the chosen accounting period.
-      await p.route("**/api/usage/share/activity", (route) => route.fulfill({ json: { available: true, members: {} } }));
-      // A slow 7-day read finishes after a different period was chosen.
-      let resume;
-      const hold = new Promise((done) => { resume = done; });
-      await p.route("**/api/usage/share?*", async (route) => {
-        const period = new URL(route.request().url()).searchParams.get("period");
-        reads.push(period);
-        if (period === "7d") await hold;
-        if (period === "30d") return route.fulfill({ status: 503, body: "busy" });
-        await route.fulfill({ json: period === "all" ? [] : [member, unknown] });
+      await p.route("**/*", serve(lang, reads, [], [], null, false));
+      const user = { id: "a".repeat(32), name: "Studio", remark: "<i>example</i>", disabledAgents: ["unavailable"] };
+      const live = { ...user, active: 2, queued: 1, upstream: 1, model: "test-model" };
+      let state = "occupied", automatic = false;
+      await p.route("**/api/usage/share/activity", (r) => r.fulfill({ json: { available: true, members: { [user.id]: live } } }));
+      await p.route("**/api/usage/share/service", (r) => {
+        if (r.request().method() === "GET") return r.fulfill({ json: {
+          state, automatic, host: "192.168.1.42", port: 2222, members: state === "running" ? [user] : undefined,
+        } });
+        const body = r.request().postDataJSON();
+        commands.push(body);
+        if (body.action === "automatic") automatic = body.automatic;
+        if (body.action === "start") state = "running";
+        if (body.action === "stop") state = "stopped";
+        if (body.action === "disable" || body.action === "enable") user.banned = body.action === "disable";
+        // Exercise scrolling and saving exclusions from outside the visible list.
+        if (body.action === "agents") return r.fulfill({ json: {
+          agents: Array.from({ length: 12 }, (_, i) => ({ id: "demo" + i, name: "Demo " + i, installed: true })),
+        } });
+        if (body.action === "create") return r.fulfill({ json: { invite: "agent-remote://one-time" } });
+        return r.fulfill({ json: {} });
       });
       await p.goto("http://magpie.test/?mode=panel");
       const tab = p.locator('[data-ptab="share"]'), panel = p.locator("#panelShare");
       await tab.waitFor();
       assert.equal(await tab.textContent(), title);
-      assert.deepEqual(await panel.locator("[data-seg]").allTextContents(),
-        lang === "zh" ? ["今天", "7 天", "30 天", "全部"] : ["Today", "7 days", "30 days", "All"]);
       assert.equal(await tab.evaluate((b) => b.previousElementSibling.dataset.ptab), "routing");
-      assert.deepEqual(reads, []);
       await tab.click();
-      const row = panel.locator("details").first();
-      await row.waitFor();
-      assert.equal(await p.locator("#agents").isVisible(), false);
-      assert.equal(await panel.locator("summary i, .ps-models b").count(), 0);
-      await p.waitForFunction(() => document.querySelector(".ps-totals .v")?.textContent === "0 / 0");
-      assert.deepEqual(await panel.locator(".ps-totals .v").allTextContents(), ["0 / 0", "4", "116"]);
-      await row.locator("summary").press("Enter");
-      await row.locator("div.ps-line").first().waitFor();
-      assert.equal(await row.locator("div.ps-line").count(), 2);
-      await panel.locator(".ps-cache").click();
-      assert.equal(await panel.locator(".ps-totals .v").last().textContent(), "440");
-      assert.equal(await panel.locator("details[open]").count(), 1);
-      assert.match(await row.locator("div.ps-line b").first().textContent(), /420/);
+      const toggle = panel.locator(".ps-toggle"), modal = p.locator(".ps-editor[open]");
+      await panel.locator(".ps-host[data-state=occupied]").waitFor();
+      assert(await toggle.isDisabled());
+      assert(await panel.locator(".ps-add").isDisabled());
+      assert.equal(await panel.locator(".ps-manage").count(), 0);
+      state = "stopped";
+      await p.evaluate(() => window.panelShareShown());
+      await panel.locator(".ps-host[data-state=stopped]").waitFor();
+      // Start is green. Stop stays neutral even when sharing is active.
+      const fill = () => toggle.evaluate((b) => getComputedStyle(b).backgroundColor.match(/\d+/g).map(Number));
+      const [r, g, b] = await fill();
+      assert(g > r && g > b);
+      await toggle.click();
+      await panel.locator(".ps-host[data-state=running]").waitFor();
+      const grey = await fill();
+      assert(Math.max(...grey) - Math.min(...grey) < 20 && Math.min(...grey) > 200);
+      const ink = await toggle.evaluate((b) => getComputedStyle(b).color.match(/\d+/g).map(Number));
+      assert(Math.max(...ink) < 100);
+      // The launch preference must not stop an already running host.
+      await panel.getByRole("switch", { checked: false }).click();
+      await panel.getByRole("switch", { checked: true }).waitFor();
+      assert.deepEqual(commands.at(-1), { action: "automatic", automatic: true });
+      assert.equal(state, "running");
+      await panel.getByText(/test-model/).waitFor();
+      // The status and both actions share one baseline at native tray width.
+      const [badge, usage, manage] = await Promise.all([".ps-badge", ".ps-usage", ".ps-manage"].map((sel) => panel.locator(sel).boundingBox()));
+      assert(badge.x + badge.width <= usage.x && usage.x + usage.width <= manage.x);
+      assert(Math.abs(badge.y + badge.height / 2 - usage.y - usage.height / 2) <= 1 && usage.y === manage.y);
+      assert.equal(await panel.locator(".ps-name i").count(), 0);
       assert(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
-      assert(await p.locator("#ptabs").evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
-      const slow = p.waitForRequest((r) => r.url().includes("share?period=7d"));
-      await panel.locator('[data-seg="7d"]').click();
-      await slow;
-      await panel.locator('[data-seg="all"]').click();
-      resume();
-      await panel.locator(".none").filter({ hasText: "oar" }).waitFor();
-      await panel.locator('[data-seg="30d"]').click();
-      await panel.locator(".none").filter({ hasText: lang === "zh" ? "重试" : "refreshing" }).waitFor();
-      await panel.locator('[data-seg="today"]').click();
-      await row.waitFor();
-      await p.locator('[data-ptab="agents"]').click();
-      assert.equal(await panel.isVisible(), false);
-      assert.equal(await p.locator("#agents").isVisible(), true);
+      await panel.locator(".ps-add").click();
+      await modal.locator("input").fill("new_member");
+      await modal.locator(".primary").click();
+      assert.equal(await modal.locator("textarea").inputValue(), "agent-remote://one-time");
+      await p.keyboard.press("Escape");
+      await modal.waitFor({ state: "detached" });
+      // The nickname is untrusted text. Confirmations must identify the original login.
+      const openMenu = () => panel.locator(".ps-manage").click();
+      const select = (action) => modal.locator('[data-action="' + action + '"]').click();
+      await openMenu();
+      assert.equal(await modal.locator(".ps-identity b").textContent(), user.remark);
+      assert.equal(await modal.locator(".ps-identity i").count(), 0);
+      assert.equal(await modal.locator(".ps-identity bdi").textContent(), user.name);
+      assert.deepEqual(await modal.locator(".list").evaluateAll((lists) =>
+        lists.map((group) => Array.from(group.children, (row) => row.dataset.action))),
+        [["permissions", "password", "disable"], ["delete"]]);
+      await modal.locator(".winclose").click();
+      await modal.waitFor({ state: "detached" });
+      // Neither a password reset nor deletion may run on the first click.
+      for (const action of ["password", "delete"]) {
+        await openMenu();
+        await select(action);
+        await modal.locator(".primary").waitFor();
+        assert.equal(await modal.locator(".ps-identity bdi").textContent(), user.name);
+        await p.keyboard.press("Escape");
+        await modal.waitFor({ state: "detached" });
+        assert.equal(commands.at(-1).action, "create");
+      }
+      await openMenu();
+      await select("permissions");
+      await modal.locator("input").last().uncheck();
+      assert(await modal.locator(".ps-choices").evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop > 0));
+      await modal.locator(".primary").click();
+      await modal.waitFor({ state: "detached" });
+      assert.deepEqual(commands.at(-1).disabledAgents, ["unavailable", "demo11"]);
+      // Reopening a disabled member must offer reactivation against the same account.
+      for (const action of ["disable", "enable"]) {
+        await openMenu();
+        if (action === "enable") await modal.locator(".ps-disabled").waitFor();
+        await select(action);
+        await modal.locator(".primary").click();
+        await modal.waitFor({ state: "detached" });
+        assert.deepEqual(commands.at(-1), { action, id: user.id, name: user.name });
+        if (action === "disable") await panel.getByText(lang === "zh" ? "已停用" : "Member disabled", { exact: true }).waitFor();
+        else await panel.getByText(/test-model/).waitFor();
+      }
+      await toggle.click();
+      await modal.locator(".primary").click();
+      await panel.locator(".ps-host[data-state=stopped]").waitFor();
+      assert.deepEqual(commands.map((c) => c.action), ["start", "automatic", "create", "agents", "permissions", "disable", "enable", "stop"]);
+      await panel.locator(".ps-usage").click();
+      await p.locator("#panelUsage").waitFor();
+      await p.waitForFunction(() => panelUse != null);
+      assert.equal(reads.at(-1).get("member"), user.id);
+      assert(await p.locator(".ps-stamp").isHidden());
       assert.deepEqual(errors, []);
       await p.close();
     }
@@ -565,9 +623,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const tray = await visit("mode=panel", 380);
     await tray.locator('#ptabs [data-ptab="stats"]').click();
     await tray.locator("#puMember").click();
-    await tray.locator(".sess-menu input").fill("Alpha");
-    await tray.locator(".sess-menu .pm-item").filter({ hasText: "Studio" }).click();
+    // Both names are searchable, but only the nickname appears in the menu and button.
+    await tray.locator(".sess-menu input").fill("Alpha Studio");
+    assert.deepEqual(await tray.locator(".sess-menu .pm-name").allTextContents(), ["Alpha"]);
+    await tray.locator(".sess-menu .pm-item").click();
     await tray.waitForFunction(() => panelUse?.calls === 1);
+    assert.equal(await tray.locator("#puMember").textContent(), "Alpha");
     assert.equal(reads.at(-1).get("member"), members[0].id);
     assert.equal(heat.at(-1), members[0].id);
     assert(await tray.locator("#panelUsage").evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
@@ -580,24 +641,113 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // The destination reads the member key and removes it from the URL.
     const openedUsage = await visit("mode=window&" + handoff, 960);
     await openedUsage.locator("#ledWrap .usage-owner").first().waitFor();
-    assert.equal(await openedUsage.locator("#ledMember").textContent(), "Alpha（Studio）");
+    assert.equal(await openedUsage.locator("#ledMember").textContent(), "Alpha");
     assert.equal(new URL(openedUsage.url()).searchParams.has("member"), false);
     await openedUsage.close();
     const p = await visit("mode=window&view=usage&tab=usage", 960);
     const overview = p.locator("#usageMembers button");
     await overview.first().waitFor();
     assert.equal(await overview.count(), 2);
-    assert.match(await overview.first().textContent(), /Alpha.*Studio.*test-model.*10.*1,600/);
+    assert.equal(await overview.first().locator(".us-member-name b").textContent(), "Alpha");
+    assert.match(await overview.first().textContent(), /test-model.*10.*1,600/);
     await overview.last().click();
     await p.locator("#ledWrap .usage-owner").first().waitFor();
-    assert.equal(await p.locator("#ledMember").textContent(), "Beta（Design）");
+    assert.equal(await p.locator("#ledMember").textContent(), "Beta");
     assert.equal(reads.at(-1).get("member"), members[1].id);
     assert.equal(heat.at(-1), members[1].id);
-    assert.equal(await p.locator("#ledWrap .usage-owner").first().textContent(), "Beta（Design）");
+    assert.equal(await p.locator("#ledWrap .usage-owner").first().textContent(), "Beta");
     await p.locator("#ledMember").click();
     await p.locator(".sess-menu .pm-item").first().click();
     await p.waitForFunction(() => document.querySelectorAll("#ledWrap .usage-owner").length === 2);
     assert.equal(reads.at(-1).has("member"), false);
+    assert.deepEqual(errors, []);
+  });
+}
+
+// Returning to all users brings back the provider filter. The controls
+// stay together, and only an individual member has a live status line.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": Usage keeps the member bar on one line and follows the selected member", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const p = await browser.newPage({ viewport: { width: 440, height: 760 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(6000);
+    p.setDefaultNavigationTimeout(60000);
+    const errors = [], reads = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    const idle = { id: "a".repeat(32), name: "Studio", last: Date.now() - 720000 };
+    const busy = { id: "b".repeat(32), name: "Design", active: 2, started: Date.now() - 15000 };
+    let polls = 0, failed = false;
+    await p.route("**/*", serve("zh", [], [], [], null, false));
+    await p.route("**/api/usage/requests?*", (r) => {
+      const q = new URL(r.request().url()).searchParams;
+      reads.push(q);
+      const ledger = page(q);
+      if (q.has("member")) ledger.providers = [];
+      if (q.get("period") === "7d") ledger.computers = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
+      if (q.get("member") === busy.id) ledger.total = 0;
+      return r.fulfill({ json: { ...ledger, members: [idle, busy] } });
+    });
+    await p.route("**/api/usage/share/activity", (r) => {
+      polls++;
+      if (failed) return r.fulfill({ status: 503 });
+      return r.fulfill({ json: { available: true, members: { [idle.id]: idle, [busy.id]: busy } } });
+    });
+    await p.goto("http://magpie.test/?mode=panel");
+    await p.locator('[data-ptab="stats"]').click();
+    const panel = p.locator("#panelUsage"), live = panel.locator(".ps-live");
+    // Check visible controls, including the provider loaded on demand.
+    const checkBar = async () => {
+      await panel.locator(".pc-trig").waitFor();
+      const layout = await panel.locator(".pu-bar").evaluate((bar) => {
+        const rect = bar.getBoundingClientRect();
+        const controls = [...bar.querySelectorAll("button")].filter((b) => b.offsetWidth);
+        return {
+          oneLine: controls.every((b) => Math.abs(b.getBoundingClientRect().top + b.offsetHeight / 2 - rect.top - rect.height / 2) < 2),
+          fits: bar.scrollWidth <= bar.clientWidth + 1,
+          readable: [...bar.querySelectorAll(".sess-pick:not([hidden]) span")].every((s) => s.scrollWidth <= s.clientWidth + 1),
+        };
+      });
+      assert.equal(layout.oneLine, true, "period, all users, all providers and Open Usage share one line");
+      assert(layout.fits && layout.readable, "the Chinese filter labels fit without clipping");
+    };
+    // Select through the menu so the button and the query change together.
+    const choose = async (label) => {
+      await panel.locator("#puMember").click();
+      await p.locator(".sess-menu .pm-item").filter({ hasText: label }).click();
+      await p.locator("#panelUsage.pu-loading").waitFor({ state: "hidden" });
+    };
+    await checkBar();
+    assert.equal(polls, 0);
+    await choose("Studio");
+    await panel.locator(".pu-bar + .ps-live + .usage-note").waitFor();
+    await live.getByText("空闲").waitFor();
+    assert.match(await live.innerText(), /最后使用.*12.*分钟.*·.*\d+:\d+:\d+/);
+    const before = reads.length;
+    failed = true;
+    await live.getByText("状态未知").waitFor();
+    assert.match(await live.innerText(), /最后使用.*12.*分钟/);
+    assert.equal(reads.length, before, "activity refresh leaves the usage ledger alone");
+    failed = false;
+    await choose("Design");
+    await panel.locator(".pu-none").waitFor();
+    await live.getByText("使用中 · 2 个请求").waitFor();
+    assert.match(await live.innerText(), /本次开始于/);
+    const count = polls;
+    for (const label of ["其他来源", "未匹配的 oar", "全部用户"]) {
+      await choose(label);
+      assert.equal(await live.isVisible(), false);
+    }
+    await checkBar();
+    assert.equal(polls, count, "aggregate filters have no member to poll");
+    // At narrow widths the Open Usage icon keeps its accessible name.
+    await p.setViewportSize({ width: 320, height: 760 });
+    await checkBar();
+    await panel.getByRole("button", { name: "打开用量" }).locator("svg").waitFor();
+    await p.setViewportSize({ width: 440, height: 760 });
+    await panel.locator(".pu-bar .segs .opt").nth(1).click();
+    await panel.locator(".pu-bar .sess-pick:visible").nth(2).waitFor();
+    await checkBar();
     assert.deepEqual(errors, []);
   });
 }
@@ -608,9 +758,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   test(engine + ": Activity and member nicknames", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
-    const p = await browser.newPage({ viewport: { width: 380, height: 660 }, reducedMotion: "reduce" });
+    const context = await browser.newContext({ viewport: { width: 380, height: 660 }, reducedMotion: "reduce" });
+    const p = await context.newPage();
     const errors = [], edits = [], hidden = [];
     p.setDefaultTimeout(6000);
+    p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (err) => errors.push(err.message));
     await p.route("**/*", serve("zh", [], [], [], null, false));
     await p.route("**/api/window/hide", (r) => { hidden.push(true); return r.fulfill({ status: 204 }); });
@@ -618,11 +770,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const recent = { id: "b".repeat(32), name: "Design", last: Date.now() - 80000 };
     const empty = { id: "c".repeat(32), name: "Spare", last: 0 };
     const roster = Object.fromEntries([first, recent, empty].map((m) => [m.id, m]));
-    const usage = { calls: 1, input: 5, output: 1, cache_read: 100, cache_write: 0 };
     let available = true, stale = false;
-    await p.route("**/api/usage/share?*", (r) => r.fulfill({ json: [
-      { ...first, ...usage, models: [{ ...usage, name: "test-model" }] },
-    ] }));
+    await p.route("**/api/usage/share/service", (r) => r.fulfill({ json: { state: "stopped", host: "127.0.0.1", port: 2222 } }));
+    await p.route("**/api/usage/requests?*", (r) => {
+      const q = new URL(r.request().url()).searchParams;
+      return r.fulfill({ json: { ...page(q), members: Object.values(roster) } });
+    });
     await p.route("**/api/usage/share/activity", (r) => r.fulfill({ json: { available, members: roster, unmatched: 1 } }));
     await p.route("**/api/usage/share/remark", async (r) => {
       const edit = r.request().postDataJSON();
@@ -631,19 +784,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       roster[edit.id].remark = edit.remark;
       await r.fulfill({ json: { remark: edit.remark } });
     });
+    // Keep the native Usage window open in the same storage partition as the tray.
+    const main = await context.newPage();
+    main.setDefaultTimeout(6000);
+    main.setDefaultNavigationTimeout(60000);
+    main.on("pageerror", (err) => errors.push(err.message));
+    await main.setViewportSize({ width: 960, height: 830 });
+    await main.route("**/*", serve("zh", [], [], [], null, false));
+    await main.route("**/api/usage?*", (r) => {
+      const q = new URL(r.request().url()).searchParams;
+      const members = [{ ...first, calls: 1, input: 20, output: 10, models: [] }];
+      return r.fulfill({ json: { ...page(q), members, agents: [], providers: [], models: [] } });
+    });
+    await main.goto("http://magpie.test/?mode=window&view=usage&tab=usage");
+    const overview = main.locator("#usageMembers button").first();
+    await overview.filter({ hasText: "Alpha" }).waitFor();
+    await p.bringToFront();
     await p.goto("http://magpie.test/?mode=panel");
     await p.locator('[data-ptab="share"]').click();
     const panel = p.locator("#panelShare"), editor = p.locator(".ps-editor");
     const rows = panel.locator(".ps-member"), edit = rows.first().locator(".ps-edit");
     await edit.waitFor();
     await p.waitForFunction(() => document.querySelectorAll(".ps-badge").length === 3);
-    assert.deepEqual(await panel.locator(".ps-totals .v").allTextContents(), ["1 / 3", "1", "6"]);
+    assert.equal(await panel.locator(".ps-count").textContent(), "3 人 · 1 人使用中");
     assert.deepEqual(await panel.locator(".ps-badge").allTextContents(), ["使用中 · 2 个请求", "最近活跃", "空闲"]);
-    assert.match(await rows.first().innerText(), /Alpha.*Studio/);
-    assert.match(await rows.first().innerText(), /本次开始于/);
-    assert.match(await rows.last().innerText(), /暂无记录/);
-    assert.match(await panel.locator(".ps-note").innerText(), /1 .*oar/);
-    await rows.first().locator("summary").click();
+    assert.equal(await rows.first().locator(".ps-name").textContent(), "Alpha");
+    // Three distinct fills and visible dots keep the state readable at a glance.
+    const styles = await panel.locator(".ps-badge").evaluateAll((items) => items.map((item) => {
+      const dot = getComputedStyle(item, "::before");
+      return { fill: getComputedStyle(item).backgroundColor, dot: dot.backgroundColor, width: parseFloat(dot.width) };
+    }));
+    assert.equal(new Set(styles.map((s) => s.fill)).size, 3);
+    assert.equal(new Set(styles.map((s) => s.dot)).size, 3);
+    assert(styles.every((s) => s.width > 0));
+    assert.match(await rows.first().innerText(), /\d{2}:\d{2}:\d{2} 开始/);
+    assert.match(await rows.nth(1).innerText(), /最后使用于/);
+    assert.match(await rows.last().innerText(), /暂无使用记录/);
+    assert(await p.locator(".foot .ps-stamp").isVisible());
+    assert.match(await panel.locator(".ps-note[role=status]").innerText(), /1 .*oar/);
+    await p.mouse.move(1, 1);
+    assert.equal(await edit.evaluate((b) => getComputedStyle(b).opacity), "0");
+    await rows.first().locator(".ps-name").hover();
+    assert.equal(await edit.evaluate((b) => getComputedStyle(b).opacity), "1");
     await edit.click();
     const input = editor.locator("input");
     assert.equal(await input.inputValue(), "Alpha");
@@ -653,17 +835,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await p.evaluate(() => window.panelShareShown());
     await panel.locator('[data-state="unknown"]').first().waitFor();
     assert.equal(await input.inputValue(), " <i>New</i> ");
-    assert.equal(await panel.locator(".ps-totals .v").first().textContent(), "— / 3");
+    assert.equal(await panel.locator(".ps-count").textContent(), "3 人 · 状态未知");
     await editor.getByText("保存", { exact: true }).click();
-    await rows.first().getByText("<i>New</i>（Studio）", { exact: true }).waitFor();
+    await rows.first().getByText("<i>New</i>", { exact: true }).waitFor();
     assert.deepEqual(edits, [{ id: first.id, name: "Studio", remark: "<i>New</i>" }]);
-    assert.equal(await panel.locator("summary i").count(), 0);
-    assert.equal(await panel.locator("details[open]").count(), 1);
+    await overview.filter({ hasText: "<i>New</i>" }).waitFor();
+    assert.equal(await overview.locator("i").count(), 0);
+    assert.equal(await panel.locator(".ps-name i").count(), 0);
+    await rows.first().locator(".ps-usage").click();
+    await p.locator("#puMember").filter({ hasText: "New" }).waitFor();
+    assert.equal(await p.locator("#puMember").textContent(), "<i>New</i>");
+    await p.locator('[data-ptab="share"]').click();
     assert(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
     await edit.click();
     await editor.getByText("恢复原名", { exact: true }).click();
     await rows.first().getByText("Studio", { exact: true }).waitFor();
     assert.equal(edits.at(-1).remark, "");
+    await main.waitForFunction(() => !document.querySelector("#usageMembers button")?.textContent.includes("New"));
+    assert.match(await overview.textContent(), /Studio/);
     await rows.last().locator(".ps-edit").click();
     stale = true;
     await input.fill("New owner");

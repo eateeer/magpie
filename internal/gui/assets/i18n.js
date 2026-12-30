@@ -4,7 +4,8 @@
 // works. {name} slots are filled by t(str, vars).
 const I18N = {
   zh: {
-    "Share stats": "共享统计",
+    "Direct sharing": "共享",
+    "Quitting stops sharing and disconnects your friends.": "退出 Magpie 将停止共享，朋友的连接也会断开。",
     "Idle": "空闲",
     "Labels": "标签",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
@@ -7427,7 +7428,8 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "额外请求体中「{f}」的值不是 JSON",
   },
   "zh-TW": {
-    "Share stats": "共享統計",
+    "Direct sharing": "共享",
+    "Quitting stops sharing and disconnects your friends.": "退出 Magpie 將停止共享，朋友的連線也會中斷。",
     "Idle": "閒置",
     "Labels": "標籤",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
@@ -14834,7 +14836,8 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "額外請求體中「{f}」的值不是 JSON",
   },
   ja: {
-    "Share stats": "共有統計",
+    "Direct sharing": "共有",
+    "Quitting stops sharing and disconnects your friends.": "終了すると共有が停止し、友達の接続が切れます。",
     "Idle": "待機中",
     "Labels": "ラベル",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
@@ -22243,7 +22246,8 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "追加ボディの「{f}」が JSON ではありません",
   },
   de: {
-    "Share stats": "Freigaben",
+    "Direct sharing": "Freigabe",
+    "Quitting stops sharing and disconnects your friends.": "Beim Beenden werden die Freigabe und die Verbindungen deiner Freunde beendet.",
     "Idle": "Inaktiv",
     "Labels": "Labels",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
@@ -29652,7 +29656,8 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "„{f}“ im zusätzlichen Body ist kein JSON",
   },
   ko: {
-    "Share stats": "공유 통계",
+    "Direct sharing": "공유",
+    "Quitting stops sharing and disconnects your friends.": "종료하면 공유가 중지되고 친구와의 연결이 끊어집니다.",
     "Idle": "대기 중",
     "Labels": "라벨",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)

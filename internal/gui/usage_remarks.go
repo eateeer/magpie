@@ -39,8 +39,8 @@ func readShareRemarks() (map[string]string, error) {
 	return labels, nil
 }
 
-// saveShareRemark rejects a stale editor if DSH replaced, renamed or disabled
-// the account. A reset is explicit, so an omitted field cannot erase a label.
+// saveShareRemark rejects a stale editor if DSH replaced or renamed an
+// account. A reset is explicit, so an omitted field cannot erase a label.
 func saveShareRemark(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var in struct {
@@ -59,7 +59,7 @@ func saveShareRemark(w http.ResponseWriter, r *http.Request) {
 	}
 	shareRemarkMu.Lock()
 	defer shareRemarkMu.Unlock()
-	members, _ := shareRoster(r.Context())
+	members, _ := shareRoster(r.Context(), true)
 	if m := members[in.ID]; m == nil || m.Name != in.Name {
 		http.Error(w, "member changed", http.StatusConflict)
 		return
@@ -75,7 +75,7 @@ func saveShareRemark(w http.ResponseWriter, r *http.Request) {
 		labels[in.ID] = label
 	}
 	b, err := json.Marshal(labels)
-	if err != nil || steady.WriteFile(shareRemarkPath(), b, 0600) != nil {
+	if err != nil || os.MkdirAll(filepath.Dir(shareRemarkPath()), 0700) != nil || steady.WriteFile(shareRemarkPath(), b, 0600) != nil {
 		http.Error(w, "write failed", http.StatusInternalServerError)
 		return
 	}

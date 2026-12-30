@@ -15,10 +15,13 @@ import (
 
 // sharePresence is an observation of gateway activity, not a device login.
 type sharePresence struct {
-	shareOwner       // Same key and label as Usage, including before the first request.
-	Active     int   `json:"active"`  // Number of concurrent oar requests.
-	Last       int64 `json:"last"`    // Most recent completion time, in Unix milliseconds.
-	Started    int64 `json:"started"` // Most recent in-flight request's start.
+	shareOwner        // Same key and label as Usage, including before the first request.
+	Active     int    `json:"active"`          // Number of concurrent shared requests.
+	Queued     int    `json:"queued"`          // Requests waiting for a slot or rate limit.
+	Upstream   int    `json:"upstream"`        // Requests already sent to the provider.
+	Model      string `json:"model,omitempty"` // Model of the most recent live request.
+	Last       int64  `json:"last"`            // Most recent completion time, in Unix milliseconds.
+	Started    int64  `json:"started"`         // Most recent in-flight request's start.
 }
 
 // shareActivity distinguishes an idle gateway from one that could not be read.
@@ -72,12 +75,16 @@ func activeShareRequests(ctx context.Context) ([]gateway.Active, bool) {
 	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data) != nil || data.Object != "concurrency" || data.Active == nil {
 		return nil, false
 	}
+	// The loopback endpoint exposes only the effective session ID.
+	for i := range data.Active {
+		data.Active[i].NativeSession = data.Active[i].Session
+	}
 	return data.Active, true
 }
 
-// shareRoster reads enabled share members, including those with no sessions.
-// Exclude the host admin and use the same session join as historical totals.
-func shareRoster(ctx context.Context) (map[string]*sharePresence, shareIndex) {
+// shareRoster always excludes the owner. Suspended members can still be
+// renamed and selected in Usage, but never count toward live activity.
+func shareRoster(ctx context.Context, includeSuspended bool) (map[string]*sharePresence, shareIndex) {
 	db, done := openShareDB()
 	if db == nil {
 		return nil, nil
@@ -91,9 +98,10 @@ func shareRoster(ctx context.Context) (map[string]*sharePresence, shareIndex) {
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `SELECT id, username FROM user
-		WHERE role='user' AND COALESCE(banned,0)=0 AND username<>''`)
+		WHERE role='user' AND (? OR COALESCE(banned,0)=0) AND username<>''`, includeSuspended)
 	if err != nil {
-		return nil, nil
+		// Older databases can still resolve historical session ownership.
+		return nil, owners
 	}
 	defer rows.Close()
 	members := make(map[string]*sharePresence)
@@ -115,28 +123,41 @@ func shareRoster(ctx context.Context) (map[string]*sharePresence, shareIndex) {
 // readShareActivity releases the SQLite connection before reading the log or
 // waiting on the gateway. No session identifier is included in the result.
 func readShareActivity(ctx context.Context, history *usage.ShareHistory) shareActivity {
-	members, owners := shareRoster(ctx)
+	members, owners := shareRoster(ctx, false)
 	if members == nil {
 		return shareActivity{}
 	}
 	for sid, at := range history.Last() {
-		if m := members[owners[sid].ID]; m != nil {
+		if m := members[owners.memberOf(sid).ID]; m != nil {
 			m.Last = max(m.Last, at)
 		}
 	}
 	active, ok := activeShareRequests(ctx)
 	result := shareActivity{Available: ok, Members: members}
 	for _, req := range active {
-		if usage.ReportedAs(req.Agent) != "oar" {
+		key, candidate := usage.SharedSession(req.Agent, req.NativeSession, req.Session)
+		if !candidate {
 			continue
 		}
-		m := members[owners[req.Session].ID]
+		owner := owners.memberOf(key)
+		if owner.ID == "other" {
+			continue
+		}
+		m := members[owner.ID]
 		if m == nil {
 			result.Unmatched++
 			continue
 		}
 		m.Active++
-		m.Started = max(m.Started, req.Started.UnixMilli())
+		switch req.Phase {
+		case "slot", "rpm":
+			m.Queued++
+		case "upstream":
+			m.Upstream++
+		}
+		if at := req.Started.UnixMilli(); at >= m.Started {
+			m.Started, m.Model = at, req.Model
+		}
 	}
 	return result
 }

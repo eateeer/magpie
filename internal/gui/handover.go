@@ -223,7 +223,9 @@ func (ho *handover) run() {
 	f, err := ho.gw.ListenerFile()
 	if err == nil {
 		releaseInstance() // for the new one to take as it starts
-		err = c.Give(f, handoff.Meta{Addr: ho.gw.Addr(), Callbacks: cbSock, PID: os.Getpid()})
+		meta := handoff.Meta{Addr: ho.gw.Addr(), Callbacks: cbSock, PID: os.Getpid()}
+		desktopSharing.offerShare(&meta)
+		err = c.Give(f, meta)
 		f.Close()
 		if err == nil {
 			err = c.AwaitAck(ackWait)
@@ -243,6 +245,11 @@ func (ho *handover) run() {
 	}
 	ho.offer.Withdraw()
 	handedOver.Store(true)
+	// Once the successor owns the lease its Stop button must work even
+	// while this process drains a long-running response.
+	if desktopSharing.managed() {
+		desktopSharing.stop(true)
+	}
 	// and is gone by the end of its drain and a little after, whatever
 	// holds its quit up: the copy an update left lived on hidden for
 	// three hours in #4938, writing beside the new one
@@ -323,6 +330,14 @@ func takeOver(exe string) int {
 		return 0
 	}
 	if t == nil {
+		return 0
+	}
+	// Do not acknowledge a partial takeover. The predecessor still owns
+	// both services and can follow its existing failed-handover path.
+	if t.Meta.ShareSocket != "" && !desktopSharing.inheritShare(t.Meta) {
+		t.Listener.Close()
+		t.Close()
+		log.Print("update: could not attach to the existing share")
 		return 0
 	}
 	var once sync.Once

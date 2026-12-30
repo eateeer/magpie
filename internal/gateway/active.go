@@ -21,6 +21,8 @@ import (
 // wait for a turn). A request served another way (a subscription bridge,
 // a title helper) has none.
 type Active struct {
+	NativeSession string `json:"-"` // Only the embedded viewer may resolve the native DSH session.
+
 	ID       int64     `json:"id"`
 	Agent    string    `json:"agent"`
 	Model    string    `json:"model,omitempty"`
@@ -39,6 +41,7 @@ type inflight struct {
 	agent   string
 	codex   bool
 	session string
+	native  string // Keep the client ID separate from a local session override.
 	start   time.Time
 	route   atomic.Pointer[Route]
 	phase   atomic.Value // string
@@ -74,7 +77,7 @@ type inflights struct {
 // func that counts it out.
 func (l *inflights) add(r *http.Request) (*http.Request, func()) {
 	agent := callerFrom(r).agent
-	f := &inflight{agent: agent, codex: agent == "codex" || fromCodex(r.Header), session: sessionOf(r.Header), start: time.Now()}
+	f := &inflight{agent: agent, codex: agent == "codex" || fromCodex(r.Header), session: sessionOf(r.Header), native: nativeSessionOf(r.Header), start: time.Now()}
 	l.mu.Lock()
 	if l.m == nil {
 		l.m = map[int64]*inflight{}
@@ -183,7 +186,7 @@ func (s *Server) Active() []Active {
 	now := time.Now()
 	out := make([]Active, 0, len(fs))
 	for _, f := range fs {
-		a := Active{ID: f.id, Agent: f.agent, Session: f.session, Started: f.start, Millis: now.Sub(f.start).Milliseconds()}
+		a := Active{ID: f.id, Agent: f.agent, Session: f.session, NativeSession: f.native, Started: f.start, Millis: now.Sub(f.start).Milliseconds()}
 		if p, _ := f.phase.Load().(string); p != "" {
 			a.Phase = p
 		}

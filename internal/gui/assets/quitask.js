@@ -8,19 +8,20 @@
 // turns back on. app.js imports this when the
 // question is put, so it weighs nothing on the core.
 window.askQuitSheet = async function () {
-  let agents;
-  try { ({ agents } = await api("quit")); } catch { agents = null; }
+  let agents, sharing;
+  try { ({ agents, sharing } = await api("quit")); } catch { agents = null; }
   // nothing connected any more (disconnected meanwhile): the Quit goes on
-  if (agents && !agents.length) return api("window/quit?now=1", {});
+  if (!sharing && agents && !agents.length) return api("window/quit?now=1", {});
   const ed = el("div", "editor quit-ask");
   const head = el("div", "ehead");
   head.append(el("b", "", t("Quit magpie?")));
   ed.append(head);
   const one = agents?.length === 1;
-  ed.append(el("p", "lib-confirm", one
+  if (sharing) ed.append(el("p", "lib-confirm", t("Quitting stops sharing and disconnects your friends.")));
+  if (!sharing || agents?.length) ed.append(el("p", "lib-confirm", one
     ? t("{agent} goes through magpie, so it stops working while magpie is closed.", { agent: agents[0].name })
     : t("These agents go through magpie, so they stop working while magpie is closed.")));
-  if (agents) {
+  if (agents?.length) {
     const list = el("ul", "quit-agents");
     for (const a of agents) {
       const li = el("li");
@@ -36,7 +37,7 @@ window.askQuitSheet = async function () {
   const [never, box] = tick(t("Don't ask again"), false);
   never.classList.add("quit-never");
   never.title = t("Settings › General › Ask before quitting turns it back on");
-  ed.append(never);
+  if (!sharing) ed.append(never);
   const bye = () => api("window/quit?now=1" + (box.checked ? "&noAsk=1" : ""), {});
   const bar = el("div", "bar");
   const quit = el("button", "text primary", t("Quit"));
@@ -68,7 +69,7 @@ window.askQuitSheet = async function () {
     try { await bye(); } catch (err) { busy(off, false); statusErr(err); }
   };
   cancel.onclick = cancelAsk;
-  if (agents) bar.append(off);
+  if (agents?.length) bar.append(off);
   bar.append(el("span", "grow"), cancel, quit);
   ed.append(bar);
   confirmAsk = ed;

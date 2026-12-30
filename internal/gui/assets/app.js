@@ -16875,6 +16875,8 @@ function setPanelTab(tab) {
   syncTitle();
   window.panelRoutingShown?.();
   window.panelShareShown?.();
+  // A member's activity follows the visible tab, independently of the ledger.
+  window.panelUseActivity?.refresh();
   // the tab remembered is drawn as the page loads, before what the tab is drawn with,
   // further down, is set: a microtask later, when all of it is
   queueMicrotask(panelUseShown);
@@ -17115,26 +17117,25 @@ function renderPanelUse() {
   const copts = computerOpts(l?.computers, l?.remotes);
   if (panelUseComputer && l && !copts.some((o) => o.v === panelUseComputer)) panelUseComputer = "";
   sessPick(comp, "All computers", panelUseComputer, copts, "Computer", (id) => { panelUseComputer = id; renderPanelUse(); loadPanelUse().catch(() => {}); });
-  const open = el("button", "text", t("Open Usage"));
-  open.type = "button";
-  open.dataset.feature = "usage"; // it opens on the Usage page
-  open.onclick = (e) => {
-    api("window/main?" + new URLSearchParams({ view: "usage", tab: "requests", ...(panelUseProvider ? { provider: panelUseProvider } : {}), ...(panelUseComputer ? { computer: panelUseComputer } : {}), ...(panelUseMember ? { member: panelUseMember, period: panelUsePeriod } : {}) }), {});
-    e.currentTarget.blur();
-  };
   // no refresh of its own: the header's reads this tab's requests again
   // (refreshKind), and two buttons that do one thing read as two things
-  // (Guanran928 on X). The pickers and Open Usage go as one: beside the
-  // period when they fit, else on a line of their own with Open Usage at its
-  // end, never Open Usage alone under the period
+  // (Guanran928 on X). Keep the period and member tools on one line when
+  // returning to all users brings the provider picker back.
   const tools = el("span", "pu-tools");
-  if (!web && (l?.members?.length || panelUseMember)) tools.append(panelMemberButton(l));
-  tools.append(...(copts.length ? [comp] : []), pick, el("span", "grow"), open);
+  const hasMembers = !web && !!(l?.members?.length || panelUseMember);
+  if (hasMembers) {
+    bar.classList.add("pu-members");
+    if (!comp.hidden && items.length > 1) bar.classList.add("pu-sync");
+    tools.append(panelMemberButton(l));
+  }
+  tools.append(...(copts.length ? [comp] : []), pick, panelOpenUsage(hasMembers));
   bar.append(per, tools);
   const none = l && !l.total && !l.day;
   // why calls may be missing, in plugins/usage/page.js's words once it has run
   const unread = l?.unread && (self.logUnread?.(l.unread) || "—");
-  const out = [bar, el("p", "usage-note", (unread && !none ? unread + " " : "") + t("Calls through magpie or not; local rejections excluded from totals."))];
+  const out = [bar];
+  if (hasMembers && window.panelUseActivity) out.push(window.panelUseActivity.line);
+  out.push(el("p", "usage-note", (unread && !none ? unread + " " : "") + t("Calls through magpie or not; local rejections excluded from totals.")));
   if (!l) {
     out.push(el("span", "skeleton pu-sk"), el("span", "skeleton pu-sk"));
   } else if (none) {

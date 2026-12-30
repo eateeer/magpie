@@ -147,15 +147,35 @@ for (const engine of BROWSERS) {
         await p.mouse.move(2, 2);
         await tip.waitFor({ state: "hidden" });
 
-        // one provider picked: its days only
+        // A single two-request day under a provider filter stays light.
         await p.locator("#panelUsage .led-rank .rk", { hasText: "OpenAI" }).click();
-        await p.waitForFunction((d) => document.querySelector(`#panelUsage .pu-heat i[data-date="${d}"]`)?.className === "l4" && !document.querySelector(`#panelUsage .pu-heat .heat-grid :is(i.l1, i.l2, i.l3)`), ago(1));
+        await p.waitForFunction((d) => document.querySelector(`#panelUsage .pu-heat i[data-date="${d}"]`)?.className === "l1" && !document.querySelector(`#panelUsage .pu-heat .heat-grid :is(i.l2, i.l3, i.l4)`), ago(1));
         assert.equal(heats.at(-1).get("provider"), "openai");
         assert.deepEqual(errors, []);
         await ctx.close();
       }
     });
   }
+
+  // A day outside the tray's visible weeks still belongs to the year's scale.
+  test(`${engine}: sparse usage has the same shades at both tray widths`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const width of [320, 440]) {
+      const { ctx, p, errors } = await open(browser, "en", "light", width);
+      await p.locator(HEAT + " .heat-grid i").first().waitFor();
+      await p.evaluate(([today, old]) => {
+        panelHeat.data.days = [
+          { date: today, calls: 43, tokens: 3390889, cost: 0.8 },
+          { date: old, calls: 300, tokens: 30000000, cost: 12 },
+        ];
+        document.querySelector("#panelUsage .pu-heat").replaceWith(panelHeatCard());
+      }, [ago(0), ago(300)]);
+      assert.equal(await level(p, ago(0)), "l1");
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
+  });
 
   test(`${engine}: weeks without a call show no heatmap`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

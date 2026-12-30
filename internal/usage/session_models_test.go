@@ -19,7 +19,7 @@ func TestSessionModelsAcrossRefresh(t *testing.T) {
 		Append(r)
 	}
 	// Returned totals belong to the caller, even for the settled prefix.
-	first := SessionModels("oar", All, nil)
+	first := SessionModels(All, nil)
 	if len(first) != logBlockRows+3 {
 		t.Fatalf("first read has %d sessions", len(first))
 	}
@@ -27,8 +27,8 @@ func TestSessionModelsAcrossRefresh(t *testing.T) {
 	r.Session = "0"
 	Append(r)
 	for range 2 {
-		got := SessionModels("oar", All, nil)
-		if len(got) != logBlockRows+3 || got[SessionModel{"0", "m"}].Calls != 2 || got[SessionModel{"1", "m"}].Input != 5 {
+		got := SessionModels(All, nil)
+		if len(got) != logBlockRows+3 || got[SessionModel{ShareSession{Session: "0"}, "m"}].Calls != 2 || got[SessionModel{ShareSession{Session: "1"}, "m"}].Input != 5 {
 			t.Fatal("refresh dropped a session or counted a block twice")
 		}
 	}
@@ -37,7 +37,7 @@ func TestSessionModelsAcrossRefresh(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	if got := SessionModels("oar", All, nil); len(got) != 0 {
+	if got := SessionModels(All, nil); len(got) != 0 {
 		t.Fatal("a cleared request was still present in the member split")
 	}
 }

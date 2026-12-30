@@ -1,5 +1,50 @@
 # Notes for coding agents
 
+## Rebuilding and restarting the shared edition on macOS
+
+When asked to repackage and restart the running shared edition, use a live
+handover. Keep the desktop, gateway, `__share-keeper` and `agent-remote` running
+through the build and bundle swap. Quitting, stopping sharing or killing
+processes disconnects friends. No client changes or DSH restart are needed.
+
+1. Confirm the running app is this fork's `dist/direct/Magpie 共享版.app`
+   (`local.magpie.fork.share`). Record its version, gateway listener and active
+   requests. If sharing is on, also record the keeper and `agent-remote` PIDs,
+   SSH listener and established connections. Keep member data and secrets private.
+2. Build from a separate copy of this working tree, including local changes,
+   with `make build-release VERSION="$version"`. Stage a copy of the shared
+   bundle on the same volume. Replace only its `Contents/MacOS/magpie`, set
+   `CFBundleShortVersionString` and `CFBundleVersion`, and preserve the bundle
+   ID and resources. Sign the staged app using the existing signing method.
+   Check its binary's `version` and run `codesign --verify --deep --strict`
+   on the bundle before touching the live path.
+3. Confirm both versions support gateway handover and, when sharing is on,
+   keeper handover (shared edition 0.0.8 onward). Check for a paused gateway,
+   disabled handover or an unrelated pending update first. If the handover
+   is unavailable, defer the swap until requests and SSH sessions are idle
+   and explain any interruption a cold restart would cause.
+4. Swap the complete bundles at the original path, preferably with macOS
+   `RENAME_SWAP`. Keep the old bundle for rollback. Never overwrite the
+   running executable in place. Choose **Restart magpie** (`重启 magpie`)
+   from the running app's tray menu. The new desktop takes over the listener
+   and attaches to the same keeper before acknowledging the handover.
+   Let the old gateway finish its requests and exit on its own (up to 15
+   minutes for requests). Two desktops during this interval are expected.
+5. Verify the running version, gateway health and sharing state. Check that
+   the same keeper, SSH server, listener and existing connections survived,
+   and that members, nicknames and connection settings are unchanged. For
+   requests spanning the swap, check completion and a single usage record.
+   If nobody was connected, distinguish an isolated test from a live session.
+   Report any gaps in verification. A failed handover can fall back to a
+   cold restart. Check which process owns the listener before recovery,
+   keep the working service alive and retain the backup until verified.
+
+See [desktop handover](internal/gui/handover.go) and the
+[sharing keeper](internal/gui/share_keeper.go). For regression coverage run
+`TestRestartHandsTheGatewayOver` and `TestSharingDirect` in `./internal/gui`.
+Set `MAGPIE_TEST_AGENT_REMOTE` to the installed helper binary for the latter
+or it skips.
+
 ## Subsystem design and review
 
 Before changing a documented subsystem, read its

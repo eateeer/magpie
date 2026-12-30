@@ -4576,7 +4576,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	})
 	// the agents a quit would cut off, for its question (quitask.go)
 	mux.HandleFunc("GET /api/quit", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, map[string]any{"agents": quitAgents()})
+		writeJSON(rw, map[string]any{"agents": quitAgents(), "sharing": !isWeb(w) && desktopSharing.managed()})
 	})
 	// the question's Disconnect and quit: the agents put back as Put
 	// agents back when quitting puts them, for this quit (quitDisconnect)

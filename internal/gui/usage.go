@@ -211,6 +211,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	if !isWeb(w) {
 		// One incremental log cursor per native host, independent of the selected period.
 		var history usage.ShareHistory
+		sharingRoutes(mux, &desktopSharing)
 		mux.HandleFunc("GET /api/usage/share/activity", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
 			rw.Header().Set("Cache-Control", "no-store")
 			writeJSON(rw, readShareActivity(r.Context(), &history))
@@ -239,7 +240,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			rw.Header().Set("Cache-Control", "no-store")
 			writeJSON(rw, struct {
 				usageapi.Usage
-				Members []*shareUsage `json:"members,omitempty"` // Local breakdown of oar.
+				Members []*shareUsage `json:"members,omitempty"` // Local breakdown of shared requests.
 			}{out, memberBreakdown(r.Context(), periodOf(q.Get("period")), usageapi.ZoneOf(r))})
 			return
 		}
@@ -336,7 +337,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			// rankings, most of the reply, are the same and it keeps them
 			l.Series, l.By = nil, nil
 		}
-		if members != nil {
+		if members.shareIndex != nil {
 			rw.Header().Set("Cache-Control", "no-store")
 			// Rows can be backed by a cached page. Decorate only this reply.
 			l.Rows = slices.Clone(l.Rows)

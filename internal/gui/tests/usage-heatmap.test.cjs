@@ -210,6 +210,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const { p, errors, context } = await open("en", { width: 1100, variant: "few" });
       const cells = p.locator("#ledHeat .heat-grid i");
       await cells.first().waitFor();
+      // No activity, a first request, quarter boundaries and flat runs.
+      const sparse = await p.evaluate(() => {
+        const levels = (metric, n, values) => values.map((v) => usageHeatLevels(Array(n).fill({ [metric]: v }), metric)(v));
+        return [levels("calls", 1, [0, 1, 25, 26, 50, 51, 75, 76, 100]),
+          levels("tokens", 1, [0, 27204, 3390889, 6500000, 30000000]),
+          levels("cost", 1, [0, 0.01, 5, 7.5, 10]), levels("calls", 12, [1, 40, 200])];
+      });
+      assert.deepEqual(sparse, [[0, 1, 1, 2, 2, 3, 3, 4, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [1, 2, 4]]);
       const shade = (n) => p.locator(`#ledHeat .heat-grid i[data-date="${ago(n)}"]`).getAttribute("class");
       assert.deepEqual([await shade(3), await shade(1), await shade(0), await shade(2), await shade(4)], ["l4", "l4", "l2", "l1", "l0"]);
       assert.deepEqual(errors, []);
