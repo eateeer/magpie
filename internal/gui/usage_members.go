@@ -57,11 +57,12 @@ func shareOwners(ctx context.Context) shareIndex {
 	defer done()
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	return readShareOwners(ctx, db)
+	remarks, _ := readShareRemarks()
+	return readShareOwners(ctx, db, remarks)
 }
 
 // readShareOwners only accepts sessions with a single known owner.
-func readShareOwners(ctx context.Context, db *sql.DB) shareIndex {
+func readShareOwners(ctx context.Context, db *sql.DB, remarks map[string]string) shareIndex {
 	// Duplicate sessions owned by one member are fine. A second owner,
 	// including a deleted one, makes attribution unsafe.
 	rows, err := db.QueryContext(ctx, `SELECT s.native_session_id, MIN(u.id), MIN(u.username)
@@ -80,9 +81,7 @@ func readShareOwners(ctx context.Context, db *sql.DB) shareIndex {
 		if rows.Scan(&session, &id, &name) != nil {
 			return nil
 		}
-		// Neither the user name nor the DSH identifier belongs in a URL.
-		key := sha256.Sum256([]byte(id))
-		owners[session] = shareOwner{ID: hex.EncodeToString(key[:16]), Name: name}
+		owners[session] = shareIdentity(id, name, remarks)
 	}
 	if rows.Err() != nil {
 		return nil
@@ -90,10 +89,19 @@ func readShareOwners(ctx context.Context, db *sql.DB) shareIndex {
 	return owners
 }
 
+// shareIdentity keeps renamed logins attached to their original account.
+// Only an opaque key travels between the local picker and the ledger.
+func shareIdentity(id, name string, remarks map[string]string) shareOwner {
+	key := sha256.Sum256([]byte(id))
+	token := hex.EncodeToString(key[:16])
+	return shareOwner{ID: token, Name: name, Remark: remarks[token]}
+}
+
 // shareOwner is the stable local choice for one DSH member, even after a rename.
 type shareOwner struct {
-	ID   string `json:"id"`   // Opaque selection key used by the two Usage views.
-	Name string `json:"name"` // Current local display name.
+	ID     string `json:"id"`               // Opaque selection key used by the two Usage views.
+	Name   string `json:"name"`             // Current DSH login.
+	Remark string `json:"remark,omitempty"` // Local display label, never used to join requests.
 }
 
 // shareIndex contains only unambiguous native session mappings.
@@ -167,6 +175,7 @@ func usageSelection(w Windows, r *http.Request, list bool) (usage.In, shareIndex
 type shareUsage struct {
 	ID         string        `json:"id,omitempty"`     // Only member rows link to the Requests tab.
 	Name       string        `json:"name"`             // Member on a top-level row, model on a child.
+	Remark     string        `json:"remark,omitempty"` // Member rows only, never a model name.
 	Calls      int           `json:"calls"`            // Final attempts, including canceled requests.
 	Input      int           `json:"input"`            // Uncached prompt tokens.
 	Output     int           `json:"output"`           // Includes reasoning once.
@@ -210,7 +219,7 @@ func memberBreakdown(ctx context.Context, period usage.Period, zone *time.Locati
 		owner := owners.memberOf(key.Session)
 		member := byID[owner.ID]
 		if member == nil {
-			member = &shareUsage{Name: owner.Name, ID: owner.ID}
+			member = &shareUsage{Name: owner.Name, ID: owner.ID, Remark: owner.Remark}
 			byID[owner.ID] = member
 			members = append(members, member)
 		}

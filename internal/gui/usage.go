@@ -209,6 +209,13 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// A DSH user name stays on this desktop. The gateway and either
 	// browser host get neither the route nor the names in ordinary Usage.
 	if !isWeb(w) {
+		// One incremental log cursor per native host, independent of the selected period.
+		var history usage.ShareHistory
+		mux.HandleFunc("GET /api/usage/share/activity", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
+			rw.Header().Set("Cache-Control", "no-store")
+			writeJSON(rw, readShareActivity(r.Context(), &history))
+		}))
+		mux.HandleFunc("POST /api/usage/share/remark", saveShareRemark)
 		mux.HandleFunc("GET /api/usage/share", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
 			rw.Header().Set("Cache-Control", "no-store")
 			writeJSON(rw, memberBreakdown(r.Context(), periodOf(r.URL.Query().Get("period")), usageapi.ZoneOf(r)))

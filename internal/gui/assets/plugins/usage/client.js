@@ -181,11 +181,18 @@ function panelUsageQuery() {
   return q.toString();
 }
 
+// A label is for display and search only. Including the login keeps equal
+// remarks distinct, and the same opaque ID drives every request selection.
+function usageMemberLabel(member) {
+  if (!member?.name) return t("Unmatched oar");
+  return member.remark ? t("{remark} ({login})", { remark: member.remark, login: member.name }) : member.name;
+}
+
 // The native session picker already handles search, focus and arrow keys.
 // An unavailable member stays selected until cleared, never silently widening
 // a filtered view or export to everyone's calls.
 function usageMemberPick(btn, members, value, choose) {
-  const opts = (members || []).map((m) => ({ v: m.id, name: m.name, note: "", raw: true }));
+  const opts = (members || []).map((m) => ({ v: m.id, name: usageMemberLabel(m), title: usageMemberLabel(m), note: "", raw: true }));
   if (web || (!opts.length && !value)) {
     btn.hidden = true;
     return;

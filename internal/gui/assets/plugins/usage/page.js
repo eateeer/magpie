@@ -1424,7 +1424,7 @@ function renderUsageMembers(members) {
     const row = el("button", "usage-member");
     row.type = "button";
     const who = el("span", "us-member-name");
-    who.append(el("b", m.name ? "acct-raw" : "", m.name || t("Unmatched oar")),
+    who.append(el("b", m.name ? "acct-raw" : "", usageMemberLabel(m)),
       el("span", "us-member-models", m.models.map((x) => x.name || t("Unknown")).join(" · ")));
     row.append(who, el("span", "us-member-calls", t(m.calls === 1 ? "{n} request" : "{n} requests", { n: ledNum(m.calls) })),
       el("b", "", t("{n} tokens", { n: ledNum(usageTokens(m)) })), svg(CHEV_R, 13, 1.7));
@@ -2859,7 +2859,8 @@ function resetUsagePicks() {
 // keeping member names in storage or in the navigation URL.
 function usageOwnerName(r, l) {
   if (r.member === "unmatched") return t("Unmatched oar");
-  return l?.members?.find((m) => m.id === r.member)?.name || t("Unavailable");
+  const member = l?.members?.find((m) => m.id === r.member);
+  return member ? usageMemberLabel(member) : t("Unavailable");
 }
 
 // A member row opens Requests over the exact period already being viewed.
@@ -7374,6 +7375,14 @@ function usageTicks() {
 }
 new MutationObserver(usageTicks).observe($("#view-usage"), { attributes: true, attributeFilter: ["hidden"] });
 document.addEventListener("visibilitychange", usageTicks);
+
+// The panel signals only that a label changed. Resolve names again through
+// the native API, even if automatic usage refresh is off or on another page.
+if (!web && mode !== "panel") window.addEventListener("storage", (event) => {
+  if (event.key !== "magpie.share.changed" || view !== "usage") return;
+  if (usageTab === "requests") loadLedger(true).catch(statusErr);
+  if (usageTab === "usage") refreshUsage().catch(statusErr);
+});
 window.addEventListener("focus", usageTicks);
 usageTicks();
 // opened from the tray panel's Usage tab: on the Requests of one provider or agent
