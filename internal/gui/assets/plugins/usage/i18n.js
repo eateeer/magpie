@@ -3,6 +3,9 @@
 magpie.strings({
   zh: {
     "Active members": "活跃成员",
+    "Shared members": "共享成员",
+    "All users": "全部用户",
+    "Other sources (non-oar)": "其他来源（非 oar）",
     "Unmatched oar": "未匹配的 oar 请求",
     "Included in oar. Only sessions linked to one DSH member are assigned.": "这些请求已计入 oar 总量。无法确定所属成员的请求单列为未匹配。",
     "No oar requests in this period.": "所选时段内没有 oar 请求。",
@@ -337,6 +340,9 @@ magpie.strings({
   },
   "zh-TW": {
     "Active members": "活躍成員",
+    "Shared members": "共享成員",
+    "All users": "所有使用者",
+    "Other sources (non-oar)": "其他來源（非 oar）",
     "Unmatched oar": "未配對的 oar 請求",
     "Included in oar. Only sessions linked to one DSH member are assigned.": "已計入 oar 總量。僅在工作階段對應到唯一的 DSH 成員時歸類。",
     "No oar requests in this period.": "所選時段內沒有 oar 請求。",
@@ -671,6 +677,9 @@ magpie.strings({
   },
   ja: {
     "Active members": "利用メンバー",
+    "Shared members": "共有メンバー",
+    "All users": "すべてのユーザー",
+    "Other sources (non-oar)": "その他のソース（oar 以外）",
     "Unmatched oar": "未割り当ての oar",
     "Included in oar. Only sessions linked to one DSH member are assigned.": "oar の集計に含まれます。対応する DSH メンバーが一人の場合のみ割り当てます。",
     "No oar requests in this period.": "この期間に oar のリクエストはありません。",
@@ -1005,6 +1014,9 @@ magpie.strings({
   },
   de: {
     "Active members": "Aktive Mitglieder",
+    "Shared members": "Freigabemitglieder",
+    "All users": "Alle Nutzer",
+    "Other sources (non-oar)": "Andere Quellen (ohne oar)",
     "Unmatched oar": "Nicht zugeordnet (oar)",
     "Included in oar. Only sessions linked to one DSH member are assigned.": "In oar enthalten. Sitzungen werden nur bei eindeutiger Zuordnung einem DSH-Mitglied zugerechnet.",
     "No oar requests in this period.": "Keine oar-Anfragen in diesem Zeitraum.",
@@ -1339,6 +1351,9 @@ magpie.strings({
   },
   ko: {
     "Active members": "활성 멤버",
+    "Shared members": "공유 멤버",
+    "All users": "모든 사용자",
+    "Other sources (non-oar)": "기타 출처(oar 제외)",
     "Unmatched oar": "미배정 oar 요청",
     "Included in oar. Only sessions linked to one DSH member are assigned.": "oar 합계에 포함돼요. DSH 멤버 한 명과 일치하는 세션만 배정해요.",
     "No oar requests in this period.": "이 기간에 oar 요청이 없어요.",

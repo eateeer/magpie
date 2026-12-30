@@ -379,6 +379,7 @@ func viaOf(s string) string {
 // Row is a usage.Row with the names the page shows it by.
 type Row struct {
 	usage.Row
+	Member string `json:"member,omitempty"` // Local selection key, only set by the desktop Usage view.
 	// what the gateway's line tells beside its record (usage.Extra,
 	// #6060): a 200 that counted nothing, the effort asked, the vendor's
 	// status and whether a stream was asked; zero for every other row

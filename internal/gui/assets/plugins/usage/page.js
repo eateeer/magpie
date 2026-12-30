@@ -199,7 +199,7 @@ const USAGE_VIAS = [["all", "All"], ["through", "Through magpie"]];
 let usageVia = "all";
 try { const v = localStorage.getItem("magpie.usageVia"); if (v === "all" || v === "through") usageVia = v; } catch {}
 // Neither opening nor refreshing the Overview uses per-session rows.
-const usageViaQ = () => (usageVia === "all" ? "&via=all" : "") + "&sessions=0";
+const usageViaQ = () => (usageVia === "all" ? "&via=all" : "") + "&sessions=0" + (web ? "" : "&members=1");
 
 // rangeSignal is the signal of the reads made for a range or period that
 // kind's page shows. The page's pickers stay live while it loads, and a
@@ -1410,6 +1410,30 @@ function usageSum(groups) {
   return groups.reduce(add, {});
 }
 
+// A breakdown below the existing chart, never added to its totals. The
+// same cache switch controls both the Overview tiles and these rows.
+function renderUsageMembers(members) {
+  const box = $("#usageMembers");
+  box.hidden = web || !members?.length;
+  box.replaceChildren();
+  if (box.hidden) return;
+  const header = el("div", "row-head");
+  header.append(el("span", "label", t("Shared members")));
+  const list = el("div", "list");
+  for (const m of members) {
+    const row = el("button", "usage-member");
+    row.type = "button";
+    const who = el("span", "us-member-name");
+    who.append(el("b", m.name ? "acct-raw" : "", m.name || t("Unmatched oar")),
+      el("span", "us-member-models", m.models.map((x) => x.name || t("Unknown")).join(" · ")));
+    row.append(who, el("span", "us-member-calls", t(m.calls === 1 ? "{n} request" : "{n} requests", { n: ledNum(m.calls) })),
+      el("b", "", t("{n} tokens", { n: ledNum(usageTokens(m)) })), svg(CHEV_R, 13, 1.7));
+    row.onclick = () => openMemberRequests(m.id);
+    list.append(row);
+  }
+  box.append(header, list, el("p", "usage-note", t("Included in oar. Only sessions linked to one DSH member are assigned.")));
+}
+
 function renderUsage() {
   const u = usage;
   const view = $("#view-usage");
@@ -1421,6 +1445,7 @@ function renderUsage() {
   if (!u.calls && u.unread) costUnread(u.unread);
   else costHead(fmtCost(u), u.unpriced ? unpricedCalls(u.unpriced) : "", unpricedCallsWhy(u.unpriced), (u.models || []).filter((g) => g.unpriced && (g.asked || g.model)).map((g) => ({ model: g.asked || g.model, n: usageTokens(g) })));
 
+  renderUsageMembers(u.members);
   const stats = $("#stats");
   stats.replaceChildren();
   const empty = !u.calls;
@@ -2781,6 +2806,7 @@ async function bindQuotaCard(from, to) {
 
 let ledger = null; // the page shown: { rows, offset, total, agents, …totals }
 let ledgerWant = ""; // the ledParams it was read with
+let ledMember = ""; // Native member key selected in Requests, never persisted.
 let ledLabel = ""; // the label its session is under
 let ledOffset = 0, ledPurpose = "", ledAgent = "", ledProvider = "", ledAccount = "", ledCallerKey = "", ledFailed = false, ledRetried = false, ledQuery = "", ledModel = "", ledRoute = 0, ledComputer = "", ledDay = "", ledVia = "";
 
@@ -2813,21 +2839,47 @@ const LED_UNLEND = {
   day: () => { ledDay = ""; },
   purpose: () => { ledPurpose = ""; },
   computer: () => { ledComputer = ""; },
+  member: () => { ledMember = ""; },
   via: () => { ledVia = ""; },
 };
 // the reader picked this filter themselves: it stays
 const ledOwn = (k) => ledLent.delete(k);
 
-let ledRouteInfo = null, ledBeforeRoute = null;
-window.openUsageRoute = (route) => {
-  if (!ledBeforeRoute) ledBeforeRoute = { period, ledOffset, ledLabel, ledPurpose, ledAgent, ledProvider, ledAccount, ledCallerKey, ledFailed, ledRetried, ledQuery, ledModel, ledComputer, ledDay, ledVia, lent: [...ledLent] };
-  ledRoute = route.id;
-  ledRouteInfo = route;
+// A link from Routing or a member total starts with the selected calls
+// only. A leftover search, account or day must not hide some of them.
+function resetUsagePicks() {
   ledReq = null;
-  ledOffset = 0; ledLabel = ""; ledPurpose = ""; ledAgent = ""; ledProvider = ""; ledAccount = ""; ledCallerKey = ""; ledFailed = false; ledRetried = false; ledQuery = ""; ledModel = ""; ledComputer = ""; ledVia = "";
+  ledOffset = 0; ledLabel = ""; ledMember = ""; ledPurpose = ""; ledAgent = ""; ledProvider = ""; ledAccount = ""; ledCallerKey = ""; ledFailed = false; ledRetried = false; ledQuery = ""; ledModel = ""; ledComputer = ""; ledVia = "";
   ledDay = "";
   ledLent.clear();
   $("#ledQ").value = "";
+}
+
+// Resolve keys against this response, so a rename is reflected without
+// keeping member names in storage or in the navigation URL.
+function usageOwnerName(r, l) {
+  if (r.member === "unmatched") return t("Unmatched oar");
+  return l?.members?.find((m) => m.id === r.member)?.name || t("Unavailable");
+}
+
+// A member row opens Requests over the exact period already being viewed.
+function openMemberRequests(id) {
+  if (ledRoute) ledRouteOff();
+  resetUsagePicks();
+  ledMember = id;
+  ledLent.add("member");
+  usageTab = "requests";
+  ledger = null;
+  $("#usageCost").replaceChildren();
+  loadUsage().catch((e) => status(e.message, "err"));
+}
+
+let ledRouteInfo = null, ledBeforeRoute = null;
+window.openUsageRoute = (route) => {
+  if (!ledBeforeRoute) ledBeforeRoute = { period, ledOffset, ledLabel, ledMember, ledPurpose, ledAgent, ledProvider, ledAccount, ledCallerKey, ledFailed, ledRetried, ledQuery, ledModel, ledComputer, ledDay, ledVia, lent: [...ledLent] };
+  ledRoute = route.id;
+  ledRouteInfo = route;
+  resetUsagePicks();
   period = "all";
   usageTab = "requests";
   ledger = null;
@@ -2860,7 +2912,7 @@ window.openUsageMCP = (p) => {
 function ledRouteOff() {
   ledRoute = 0; ledRouteInfo = null;
   if (ledBeforeRoute) {
-    ({ period, ledOffset, ledLabel = "", ledPurpose = "", ledAgent, ledProvider, ledAccount = "", ledCallerKey, ledFailed, ledRetried = false, ledQuery, ledModel, ledComputer = "", ledDay = "", ledVia = "" } = ledBeforeRoute);
+    ({ period, ledOffset, ledLabel = "", ledMember = "", ledPurpose = "", ledAgent, ledProvider, ledAccount = "", ledCallerKey, ledFailed, ledRetried = false, ledQuery, ledModel, ledComputer = "", ledDay = "", ledVia = "" } = ledBeforeRoute);
     ledLent.clear();
     for (const k of ledBeforeRoute.lent || []) ledLent.add(k);
   }
@@ -2895,6 +2947,8 @@ function ledParams(extra) {
   if (ledAgent) q.set("agent", ledAgent);
   if (ledPurpose) q.set("purpose", ledPurpose);
   if (ledLabel) q.set("label", ledLabel);
+  if (!web && extra?.limit) q.set("members", "1");
+  if (ledMember) q.set("member", ledMember);
   if (ledProvider) q.set("provider", ledProvider);
   if (ledAccount) q.set("account", ledAccount);
   if (ledComputer) q.set("computer", ledComputer);
@@ -3248,6 +3302,7 @@ function ledDetail(r) {
     const who = el("span", "who");
     who.append(icon(r.icon || "generic"), callerLine(r, at));
     add("Agent", who);
+    if (r.member) add("Shared members", usageOwnerName(r, ledger), "acct-raw");
     // a caller magpie doesn't know is given a name and an icon here
     // (TJHHHH on Discord: an Edge extension's and an app's calls were
     // "other"), which Usage, Requests, Sessions and Routing then show
@@ -3976,7 +4031,8 @@ function renderLedgerDash(l) {
     strip.lastChild.append(io);
   }
   // and how fast it flows now, while requests are in flight (ledFlow)
-  strip.lastChild.append(ledFlowLine());
+  if (!ledMember) strip.lastChild.append(ledFlowLine());
+  else ledFlowStop();
   const c = fmtCost(l, l.provider);
   // the count in the words the quick panel uses too, the whole sentence on
   // hover (tenacious_eagle on Discord)
@@ -4023,7 +4079,8 @@ function ledFlowShow(text) {
     s.hidden = !text;
   }
 }
-const ledFlowOn = () => view === "usage" && usageTab === "requests" && !document.hidden;
+// Live throughput is gateway-wide, so do not label it as a member's.
+const ledFlowOn = () => view === "usage" && usageTab === "requests" && !ledMember && !document.hidden;
 function ledFlowStart() {
   if (ledFlow.timer || !ledFlowOn()) return;
   ledFlow.timer = setInterval(ledFlowTick, LED_FLOW_EVERY);
@@ -4396,6 +4453,7 @@ const PANEL_HEAT_EVERY = 60e3;
 function panelHeatWant() {
   const q = new URLSearchParams();
   if (panelUseProvider) q.set("provider", panelUseProvider);
+  if (panelUseMember) q.set("member", panelUseMember);
   if (panelUseComputer) q.set("computer", panelUseComputer);
   return q.toString();
 }
@@ -4973,6 +5031,12 @@ function renderLedger() {
   sessPick($("#ledKey"), "All gateway keys", ledCallerKey, callers.map((k) => ({
     v: k.id, name: k.name, note: "",
   })).concat(noKey ? [{ v: "none", name: t("No gateway key"), note: "" }] : []), "Gateway keys", (v) => { ledCallerKey = v; ledOwn("callerKey"); ledOffset = 0; loadLedger().catch((e) => status(e.message, "err")); });
+  usageMemberPick($("#ledMember"), l.members, ledMember, (id) => {
+    ledMember = id;
+    ledOwn("member");
+    ledOffset = 0;
+    loadLedger().catch((e) => status(e.message, "err"));
+  });
   labelPick($("#ledLabel"), l.labels, ledLabel, (v) => { ledLabel = v; ledOffset = 0; loadLedger().catch((e) => status(e.message, "err")); });
   const seg = $("#ledStatus");
   seg.replaceChildren();
@@ -5095,7 +5159,7 @@ function renderLedger() {
   const pager = $("#ledPager");
   if (!l.total) {
     wrap.classList.add("none");
-    const filtered = ledLabel || ledPurpose || ledDay || ledRoute || ledAgent || ledProvider || ledAccount || ledComputer || ledCallerKey || ledModel || ledVia || ledFailed || ledRetried || ledQuery.trim();
+    const filtered = ledMember || ledLabel || ledPurpose || ledDay || ledRoute || ledAgent || ledProvider || ledAccount || ledComputer || ledCallerKey || ledModel || ledVia || ledFailed || ledRetried || ledQuery.trim();
     const none = noCallsIn(period);
     wrap.replaceChildren(el("div", "led-none", untold ? ledUntold(untold) : l.unread ? logUnread(l.unread) : filtered ? t("No requests match these filters.") : t(none, { n: periodHours(period) })));
     if (!filtered && !l.unread) readsNote(wrap.firstChild);
@@ -5141,6 +5205,7 @@ function renderLedger() {
     // one made on another computer, whose usage sync brought (#542)
     const at = r.computerName ? t("{agent} · on {computer}", { agent: name, computer: r.computerName }) : name;
     who.append(icon(r.icon || "generic"), callerLine(r, at));
+    if (r.member) who.append(el("span", "usage-owner acct-raw", usageOwnerName(r, l)));
     // a request magpie made by itself, apart from the agents' own (#1839);
     // one that tested the provider (the editor's Test, Detect APIs, a model
     // list) is counted nowhere, and says so (neiko on Discord)
@@ -7326,12 +7391,13 @@ if (mode === "window" && params.get("view") === "usage") {
   ledAgent = params.get("agent") || "";
   ledPurpose = params.get("purpose") || "";
   ledComputer = params.get("computer") || "";
+  if (!web) ledMember = params.get("member") || "";
   const v = params.get("via") || "";
   ledVia = v === "through" || v === "direct" || v === "reported" ? v : "";
   // a way in, not the reader's pick: they go once the Requests are left
-  for (const [k, x] of [["provider", ledProvider], ["agent", ledAgent], ["purpose", ledPurpose], ["computer", ledComputer], ["via", ledVia]]) if (x) ledLent.add(k);
+  for (const [k, x] of [["provider", ledProvider], ["agent", ledAgent], ["purpose", ledPurpose], ["computer", ledComputer], ["member", ledMember], ["via", ledVia]]) if (x) ledLent.add(k);
   const u = new URL(location.href);
-  for (const k of ["tab", "provider", "agent", "computer", "card", "purpose", "via", "period"]) u.searchParams.delete(k);
+  for (const k of ["tab", "provider", "agent", "computer", "member", "card", "purpose", "via", "period"]) u.searchParams.delete(k);
   history.replaceState(null, "", u);
 }
 

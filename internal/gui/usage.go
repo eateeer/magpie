@@ -226,6 +226,16 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			// Only this reply: leave the cached summary and its count alone.
 			out.Sessions = nil
 		}
+		// Only the local desktop asks for the breakdown. Leave the cached
+		// summary untouched and count every request just once.
+		if !isWeb(w) && q.Get("members") == "1" {
+			rw.Header().Set("Cache-Control", "no-store")
+			writeJSON(rw, struct {
+				usageapi.Usage
+				Members []*shareUsage `json:"members,omitempty"` // Local breakdown of oar.
+			}{out, memberBreakdown(r.Context(), periodOf(q.Get("period")), usageapi.ZoneOf(r))})
+			return
+		}
 		writeJSON(rw, out)
 	}))
 	// the providers a deleted one's calls can be merged into: those there
@@ -307,7 +317,8 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		remotes := usageapi.ReadRemotes()
-		l, err := usageapi.LedgerPageOf(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit, labelPick(q.Get("label")))
+		in, members := usageSelection(w, r, true)
+		l, err := usageapi.LedgerPageOf(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit, in)
 		if usageUnread(rw, err) {
 			return
 		}
@@ -318,7 +329,20 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			// rankings, most of the reply, are the same and it keeps them
 			l.Series, l.By = nil, nil
 		}
-		writeJSON(rw, usageapi.LedgerHere{Ledger: l, Remotes: remotes})
+		if members != nil {
+			rw.Header().Set("Cache-Control", "no-store")
+			// Rows can be backed by a cached page. Decorate only this reply.
+			l.Rows = slices.Clone(l.Rows)
+			for i := range l.Rows {
+				if key := members.keyOf(&l.Rows[i].Row); key != "other" {
+					l.Rows[i].Member = key
+				}
+			}
+		}
+		writeJSON(rw, struct {
+			usageapi.LedgerHere
+			Members []shareOwner `json:"members,omitempty"` // Local picker, independent of page size.
+		}{usageapi.LedgerHere{Ledger: l, Remotes: remotes}, members.choices()})
 	}))
 	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server
 	// and tool: the Library's MCP page counts each server's from it, and
@@ -336,7 +360,8 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// page's filters keep, read from the same index as the page, coalesced
 	// and kept briefly while the log is actively written (#10229)
 	mux.HandleFunc("GET /api/usage/heatmap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
-		h, err := usageapi.HeatmapIn(r.Context(), ledgerFilter(r), labelPick(r.URL.Query().Get("label")))
+		in, _ := usageSelection(w, r, false)
+		h, err := usageapi.HeatmapIn(r.Context(), ledgerFilter(r), in)
 		if usageUnread(rw, err) {
 			return
 		}
@@ -382,7 +407,8 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// reader's day
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label"))))
+		in, _ := usageSelection(w, r, false)
+		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, in))
 		if err := usage.NotCounted(len(rows)); err != nil {
 			fail(rw, err) // an empty file says there were none
 			return
@@ -397,7 +423,8 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		p := periodOf(q.Get("period"))
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label"))))
+		in, _ := usageSelection(w, r, false)
+		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, in))
 		if err := usage.NotCounted(len(rows)); err != nil {
 			fail(rw, err)
 			return

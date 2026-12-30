@@ -521,3 +521,79 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+// The native tray and the main window should agree on one member selection.
+// Keep an unselected ledger as well, to check the name next to an oar row.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": Usage filters by shared member", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const members = [{ id: "a".repeat(32), name: "Studio" }, { id: "b".repeat(32), name: "Design" }];
+    const errors = [], opened = [], heat = [], reads = [];
+    // Each view gets a new document, as it does on the desktop.
+    const visit = async (search, width) => {
+      const p = await browser.newPage({ viewport: { width, height: 860 }, reducedMotion: "reduce" });
+      p.setDefaultNavigationTimeout(60000);
+      p.setDefaultTimeout(8000);
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.route("**/*", serve("zh", [], opened, [], null, false));
+      await p.route("**/api/usage?*", (r) => {
+        const q = new URL(r.request().url()).searchParams;
+        const groups = members.map((m, i) => ({ ...m, calls: 10 - i, input: 1500, output: 100, cache_read: 0, cache_write: 0, models: [{ name: "test-model" }] }));
+        return r.fulfill({ json: { ...page(q), agents: [], models: [], providers: [], members: q.has("members") ? groups : [] } });
+      });
+      await p.route("**/api/usage/heatmap*", (r) => {
+        heat.push(new URL(r.request().url()).searchParams.get("member"));
+        return r.fulfill({ json: { days: [] } });
+      });
+      await p.route("**/api/usage/requests?*", (r) => {
+        const q = new URL(r.request().url()).searchParams;
+        reads.push(q);
+        const key = q.get("member");
+        const rows = members.filter((m) => !key || key === m.id).map((m) => ({
+          t: new Date().toISOString(), agent: "oar", agentName: "oar", member: m.id, status: 200, provider: "relay",
+          providerName: "Relay", model: "test-model", input: 1500, output: 100, cost: 0.06,
+        }));
+        return r.fulfill({ json: { ...page(q), rows, total: rows.length, calls: rows.length, errors: 0, members: q.has("members") ? members : [] } });
+      });
+      await p.goto("http://magpie.test/?" + search);
+      return p;
+    };
+    const tray = await visit("mode=panel", 380);
+    await tray.locator('#ptabs [data-ptab="stats"]').click();
+    await tray.locator("#puMember").click();
+    await tray.locator(".sess-menu .pm-item").filter({ hasText: "Studio" }).click();
+    await tray.waitForFunction(() => panelUse?.calls === 1);
+    assert.equal(reads.at(-1).get("member"), members[0].id);
+    assert.equal(heat.at(-1), members[0].id);
+    assert(await tray.locator("#panelUsage").evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+    const opening = tray.waitForResponse((r) => r.url().includes("window/main?"));
+    await tray.locator("#panelUsage .pu-tools .text").click();
+    await opening;
+    const handoff = new URLSearchParams(opened.at(-1));
+    assert.equal(handoff.get("member"), members[0].id);
+    assert.equal(handoff.get("period"), "today");
+    // The destination reads the member key and removes it from the URL.
+    const openedUsage = await visit("mode=window&" + handoff, 960);
+    await openedUsage.locator("#ledWrap .usage-owner").first().waitFor();
+    assert.equal(await openedUsage.locator("#ledMember").textContent(), "Studio");
+    assert.equal(new URL(openedUsage.url()).searchParams.has("member"), false);
+    await openedUsage.close();
+    const p = await visit("mode=window&view=usage&tab=usage", 960);
+    const overview = p.locator("#usageMembers button");
+    await overview.first().waitFor();
+    assert.equal(await overview.count(), 2);
+    assert.match(await overview.first().textContent(), /Studio.*test-model.*10.*1,600/);
+    await overview.last().click();
+    await p.locator("#ledWrap .usage-owner").first().waitFor();
+    assert.equal(await p.locator("#ledMember").textContent(), "Design");
+    assert.equal(reads.at(-1).get("member"), members[1].id);
+    assert.equal(heat.at(-1), members[1].id);
+    assert.equal(await p.locator("#ledWrap .usage-owner").first().textContent(), "Design");
+    await p.locator("#ledMember").click();
+    await p.locator(".sess-menu .pm-item").first().click();
+    await p.waitForFunction(() => document.querySelectorAll("#ledWrap .usage-owner").length === 2);
+    assert.equal(reads.at(-1).has("member"), false);
+    assert.deepEqual(errors, []);
+  });
+}

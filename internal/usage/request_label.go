@@ -10,11 +10,11 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 )
 
-// In tells whether a call is of the sessions a reader picked by its label:
-// its agent and the session it names. It is no field of Filter, which keys
+// In selects a row by its effective session (label) or native session
+// (shared member). The row is borrowed for this call only. It is no field of Filter, which keys
 // the pages kept, and this file is no part of rowSource: a label changes no
 // row, so the index of every call stays as it is.
-type In func(agent, session string) bool
+type In func(*Row) bool
 
 // PageOfSessions is QueryPageContext over the calls of the sessions in is
 // true of alone: the page, its sums, its chart and its shares are of them.
@@ -52,7 +52,7 @@ func RowsOfSessions(rows []Row, in In) []Row {
 	if in == nil {
 		return rows
 	}
-	return slices.DeleteFunc(slices.Clone(rows), func(r Row) bool { return r.Session == "" || !in(r.Agent, r.Session) })
+	return slices.DeleteFunc(slices.Clone(rows), func(r Row) bool { return !in(&r) })
 }
 
 func pageOfSessions(p Period, f Filter, offset, limit int, in In) RequestPage {
@@ -97,7 +97,6 @@ func pageOfSessions(p Period, f Filter, offset, limit int, in In) RequestPage {
 // sessionRows is the ledger of a period with in's calls alone, newest first.
 func sessionRows(p Period, now time.Time, in In) Ledgered {
 	rows := []Row{}
-	keep := func(r *Row) bool { return r.Session != "" && in(r.Agent, r.Session) }
 	if LogCalls != nil { // a synthetic log, in tests
 		rows = RowsOfSessions(LedgerOfAt(p, Filter{}, now).Rows, in)
 	} else {
@@ -119,7 +118,7 @@ func sessionRows(p Period, now time.Time, in In) Ledgered {
 			var r Row
 			for _, c := range ps.all {
 				ps.visitChunk(&lent, c, &r, func(_ timedRef, r *Row) {
-					if keep(r) && (Filter{}).keepsRow(r) {
+					if in(r) && (Filter{}).keepsRow(r) {
 						own := *r // its words are the block's, lent until the next one
 						ownStrings(reflect.ValueOf(&own).Elem())
 						rows = append(rows, own)

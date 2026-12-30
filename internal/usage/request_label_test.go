@@ -20,7 +20,7 @@ func TestPageOfSessions(t *testing.T) {
 	Append(Record{Time: now.Add(-30 * time.Minute), Agent: "claude", Model: "github__create_issue", Requested: "github__create_issue", Session: "e",
 		Host: "github", Millis: 40, Endpoint: "/mcp/magpie/hub/claude", Kind: KindMCP, Source: SourceMCP})
 	Append(Record{Time: now.Add(-20 * time.Minute), Agent: "codex", Provider: "openai", Model: "m", Input: 7, Output: 1, Status: 429, Session: "e"})
-	every := func(string, string) bool { return true }
+	every := func(r *Row) bool { return r.Session != "" }
 	// costs are added in another order: the same to a billionth
 	cents := regexp.MustCompile(`\d+\.\d{7,}(e-\d+)?`)
 	text := func(p RequestPage) string {
@@ -49,14 +49,14 @@ func TestPageOfSessions(t *testing.T) {
 			}
 		}
 	}
-	one, err := PageOfSessions(context.Background(), All, Filter{}, 0, 100, func(agent, s string) bool { return s == "e" })
+	one, err := PageOfSessions(context.Background(), All, Filter{}, 0, 100, func(r *Row) bool { return r.Session == "e" })
 	if err != nil {
 		t.Fatal(err)
 	}
 	if one.Total != 3 || len(one.Rows) != 3 || one.Sum.Calls != 2 || one.Sum.Errors != 1 || one.Sum.Input != 111 {
 		t.Errorf("one session picked: %d rows, %+v", one.Total, one.Sum)
 	}
-	if n := len(RowsOfSessions(LedgerOf(All, Filter{}).Rows, func(_, s string) bool { return s == "a" })); n != 1 {
+	if n := len(RowsOfSessions(LedgerOf(All, Filter{}).Rows, func(r *Row) bool { return r.Session == "a" })); n != 1 {
 		t.Errorf("one session's rows for a CSV: %d", n)
 	}
 	Append(Record{Time: now.Add(-10 * time.Minute), Agent: "codex", Provider: "openai", Model: "m", Input: 9, Output: 1, Status: 200})

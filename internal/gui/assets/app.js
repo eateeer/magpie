@@ -17038,11 +17038,7 @@ let panelUseFlight = null, panelUseQueued = false, panelUseQueuedLoud = false;
 function loadPanelUse(quiet = false) {
   if (mode !== "panel") return Promise.resolve();
   if (panelUseFlight) { panelUseQueued = true; panelUseQueuedLoud = panelUseQueuedLoud || !quiet; return panelUseFlight; }
-  const q = new URLSearchParams({ period: panelUsePeriod, limit: "1" });
-  if (panelUseProvider) q.set("provider", panelUseProvider);
-  if (panelUseComputer) q.set("computer", panelUseComputer);
-  if (panelUseDay) q.set("day", panelUseDay);
-  const want = q.toString();
+  const want = panelUsageQuery();
   panelUseAt = performance.now();
   // what is shown stays, dimmed, till the answer comes: the panel doesn't
   // shrink to a skeleton and lose where it was scrolled to
@@ -17050,11 +17046,7 @@ function loadPanelUse(quiet = false) {
   const read = async () => {
     try {
       const l = await api("usage/requests?" + want);
-      const now = new URLSearchParams({ period: panelUsePeriod, limit: "1" });
-      if (panelUseProvider) now.set("provider", panelUseProvider);
-      if (panelUseComputer) now.set("computer", panelUseComputer);
-      if (panelUseDay) now.set("day", panelUseDay);
-      if (now.toString() !== want) return; // another period or provider was picked meanwhile
+      if (panelUsageQuery() !== want) return; // another period or provider was picked meanwhile
       const same = !!panelUse && JSON.stringify(l) === JSON.stringify(panelUse);
       panelUse = l;
       $("#panelUsage").classList.remove("pu-loading");
@@ -17127,7 +17119,7 @@ function renderPanelUse() {
   open.type = "button";
   open.dataset.feature = "usage"; // it opens on the Usage page
   open.onclick = (e) => {
-    api("window/main?" + new URLSearchParams({ view: "usage", tab: "requests", ...(panelUseProvider ? { provider: panelUseProvider } : {}), ...(panelUseComputer ? { computer: panelUseComputer } : {}) }), {});
+    api("window/main?" + new URLSearchParams({ view: "usage", tab: "requests", ...(panelUseProvider ? { provider: panelUseProvider } : {}), ...(panelUseComputer ? { computer: panelUseComputer } : {}), ...(panelUseMember ? { member: panelUseMember, period: panelUsePeriod } : {}) }), {});
     e.currentTarget.blur();
   };
   // no refresh of its own: the header's reads this tab's requests again
@@ -17136,6 +17128,7 @@ function renderPanelUse() {
   // period when they fit, else on a line of their own with Open Usage at its
   // end, never Open Usage alone under the period
   const tools = el("span", "pu-tools");
+  if (!web && (l?.members?.length || panelUseMember)) tools.append(panelMemberButton(l));
   tools.append(...(copts.length ? [comp] : []), pick, el("span", "grow"), open);
   bar.append(per, tools);
   const none = l && !l.total && !l.day;

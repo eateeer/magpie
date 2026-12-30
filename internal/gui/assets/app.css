@@ -2682,6 +2682,22 @@ body.panel[data-ptab="agents"] :is(#panelArt, #panelQuota, #panelRouting, #panel
 .ptabs:has([data-ptab="share"]:not([hidden], .uf-off)) button { flex-basis: auto; min-width: 0; }
 .ptabs button > span { min-width: 0; white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 body.panel[data-ptab="share"] :is(#agents, #panelArt, #panelQuota, #panelUsage, #panelRouting) { display: none; }
+/* The Overview places the per-member breakdown beside the existing rankings. */
+#usageMembers .row-head { margin-bottom: 6px; }
+#usageMembers .usage-note { margin-top: 6px; }
+.usage-member { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto minmax(7em, auto) 14px; gap: 12px; align-items: center; text-align: end; padding: 10px 14px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.usage-member + .usage-member { border-top: 1px solid var(--line-2); }
+.usage-member:hover { background: var(--pill); }
+.usage-member:focus-visible { outline-offset: -2px; }
+.us-member-name { display: grid; text-align: start; gap: 3px; min-width: 0; }
+.us-member-name > * { min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: var(--line-clip, hidden); }
+.us-member-models, .us-member-calls, .usage-member svg { color: var(--muted); font-size: 12px; }
+.usage-owner { font-size: 11px; color: var(--accent); white-space: nowrap; }
+@media (max-width: 560px) {
+  .usage-member { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 4px 8px; }
+  .us-member-name { grid-row: span 2; }
+  .usage-member svg { grid-column: 3; grid-row: 1 / 3; }
+}
 #panelShare, #panelShare .ps-content { flex: none; display: flex; flex-direction: column; gap: 8px; }
 #panelShare .ps-cache { color: var(--muted); background: var(--pill); padding: 3px 7px; border-radius: 6px; font-size: 11.5px; }
 #panelShare .ps-cache[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }

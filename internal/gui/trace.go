@@ -430,6 +430,14 @@ func mainView(q url.Values) string {
 		if tab := q.Get("tab"); tab == "requests" || tab == "usage" {
 			view += "&tab=" + tab
 		}
+		// Only a tray handoff to Requests carries a member and its period.
+		if key := q.Get("member"); q.Get("tab") == "requests" && sharePickID.MatchString(key) {
+			view += "&member=" + key
+			switch p := q.Get("period"); p {
+			case "today", "7d", "30d", "all":
+				view += "&period=" + p
+			}
+		}
 		if card := q.Get("card"); q.Get("tab") == "usage" && card != "" {
 			view += "&card=" + url.QueryEscape(card)
 		}
@@ -447,6 +455,9 @@ func mainView(q url.Values) string {
 	}
 	return view
 }
+
+// sharePickID limits handoffs to opaque member keys and the two non-member buckets.
+var sharePickID = capre.MustCompile(`^([0-9a-f]{32}|other|unmatched)$`, 32)
 
 // mainName is the id of a provider or an agent.
 var mainName = capre.MustCompile(`^[A-Za-z0-9._@:/ -]+$`, 80)

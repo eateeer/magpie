@@ -37,7 +37,7 @@
       b.setAttribute("role", multi && o.v ? "menuitemcheckbox" : "menuitemradio");
       const tick = el("span", "pm-tick");
       const words = el("span", "pm-words");
-      words.append(el("span", "pm-name", o.name), el("span", "pm-note", o.note));
+      words.append(el("span", o.raw ? "pm-name acct-raw" : "pm-name", o.name), el("span", "pm-note", o.note));
       b.title = o.title || o.v;
       // a menu of agents shows each one's icon; "All" keeps the room blank
       b.append(tick, ...(iconed ? [o.icon ? icon(o.icon) : el("span", "ic")] : []), words);

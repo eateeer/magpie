@@ -47,6 +47,7 @@ magpie.plugin("usage", (ctx) => {
     <div class="usage-scope-bar" id="usageScopeBar"><p class="usage-note" id="usageScope"></p><button class="text" id="usageRecap" type="button" hidden></button><div class="segs sortby" id="usageVia"></div></div>
     <section class="stats" id="stats"></section>
     <section class="chart" id="chart"></section>
+    <section id="usageMembers" hidden></section>
     <div class="row-head"><button class="fold" type="button" data-fold="agents" aria-expanded="true" aria-controls="usageAgents"><span class="label" data-t>Agents</span></button></div>
     <div class="list" id="usageAgents"></div>
     <div class="us-hid" id="usageAgentsHid" hidden><button class="text us-hidline" type="button" aria-expanded="false"></button><div class="list" hidden></div></div>
@@ -63,6 +64,7 @@ magpie.plugin("usage", (ctx) => {
   <div class="usage-pane" id="ledgerPane" hidden>
     <div class="sess-tools">
       <button class="sess-pick" id="ledComputer" type="button" hidden></button>
+      <button class="sess-pick" id="ledMember" type="button" hidden></button>
       <button class="sess-pick" id="ledAgent" type="button" hidden></button>
       <button class="sess-pick" id="ledPurpose" type="button" hidden></button>
       <button class="sess-pick" id="ledProvider" type="button" hidden></button>
@@ -164,3 +166,47 @@ magpie.plugin("usage", (ctx) => {
     leave() { if (usageTab === "requests") ledLeave(true); },
   });
 });
+
+// Tray picks live only in this window. No name or ID goes into local storage.
+let panelUseMember = "";
+
+// Use the same query to start a tray read and to reject stale responses.
+function panelUsageQuery() {
+  const q = new URLSearchParams({ period: panelUsePeriod, limit: "1" });
+  if (panelUseProvider) q.set("provider", panelUseProvider);
+  if (panelUseComputer) q.set("computer", panelUseComputer);
+  if (panelUseDay) q.set("day", panelUseDay);
+  if (!web) q.set("members", "1");
+  if (panelUseMember) q.set("member", panelUseMember);
+  return q.toString();
+}
+
+// The native session picker already handles search, focus and arrow keys.
+// An unavailable member stays selected until cleared, never silently widening
+// a filtered view or export to everyone's calls.
+function usageMemberPick(btn, members, value, choose) {
+  const opts = (members || []).map((m) => ({ v: m.id, name: m.name, note: "", raw: true }));
+  if (web || (!opts.length && !value)) {
+    btn.hidden = true;
+    return;
+  }
+  opts.push({ v: "other", name: t("Other sources (non-oar)"), note: "" },
+    { v: "unmatched", name: t("Unmatched oar"), note: "" });
+  if (value && !opts.some((m) => m.v === value)) opts.unshift({ v: value, name: t("Unavailable"), note: "" });
+  sessPick(btn, "All users", value, opts, "Shared members", choose);
+  btn.firstChild.classList.toggle("acct-raw", !!opts.find((m) => m.v === value)?.raw);
+  btn.title = t("Shared members");
+}
+
+// Keep the member choice alongside the provider when opening the full ledger.
+function panelMemberButton(l) {
+  const btn = el("button", "sess-pick");
+  btn.type = "button";
+  btn.id = "puMember";
+  usageMemberPick(btn, l?.members, panelUseMember, (id) => {
+    panelUseMember = id;
+    panelUseDay = "";
+    loadPanelUse().catch(statusErr);
+  });
+  return btn;
+}

@@ -66,8 +66,12 @@ func TestUsageShareMembers(t *testing.T) {
 		t.Helper()
 		mux := http.NewServeMux()
 		usageRoutes(mux, host)
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
 		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest("GET", path+"?period=2026-10-02..2026-10-02&tz=Asia%2FShanghai", nil))
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path+sep+"period=2026-10-02..2026-10-02&tz=Asia%2FShanghai", nil))
 		if w.Code != code {
 			t.Fatalf("%s: got %d, want %d", path, w.Code, code)
 		}
@@ -110,12 +114,69 @@ func TestUsageShareMembers(t *testing.T) {
 	if unknown.Name != "" || unknown.Calls != 2 || unknown.Input != 20 {
 		t.Fatal("ambiguous sessions must stay unmatched")
 	}
+	// Both Usage views ask explicitly for the local member split. The
+	// overview is additive only in presentation, never in its totals.
+	overview := get(folderOnly{}, "/api/usage?members=1", 200)
+	var split struct {
+		Calls   int
+		Members []struct{ ID, Name string }
+	}
+	if err := json.Unmarshal([]byte(overview), &split); err != nil || split.Calls != 6 || len(split.Members) != 3 {
+		t.Fatal("overview must include three member rows and preserve the global total")
+	}
+	key := split.Members[1].ID
+	if key == "" || key == "laptop" || split.Members[1].Name != "laptop" {
+		t.Fatal("missing opaque member key")
+	}
+	// The native owner wins even when the effective session belongs to
+	// another member. Count the full period before slicing the page.
+	const requests = "/api/usage/requests?members=1"
+	for _, c := range []struct {
+		pick  string
+		calls int
+		input int
+	}{
+		{"", 6, 70}, {key, 1, 10}, {split.Members[0].ID + "&limit=1", 2, 30},
+		{"unmatched", 2, 20}, {"other", 1, 10}, {"gone", 0, 0},
+		{key + "&provider=missing", 0, 0}, {key + "&label=missing", 0, 0},
+	} {
+		var page struct {
+			Calls, Input int
+			Members      []struct{ ID, Name string }
+			Rows         []struct{ Member string }
+		}
+		reply := get(folderOnly{}, requests+"&member="+c.pick, 200)
+		if err := json.Unmarshal([]byte(reply), &page); err != nil || len(page.Members) != 2 || page.Calls != c.calls || page.Input != c.input {
+			t.Fatalf("member %q returned %d requests, %d input and %d choices", c.pick, page.Calls, page.Input, len(page.Members))
+		}
+		if c.pick == key && (len(page.Rows) != 1 || page.Rows[0].Member != key) {
+			t.Fatal("the native owner is missing from the corresponding request row")
+		}
+		if strings.Contains(c.pick, "limit=1") && len(page.Rows) != 1 {
+			t.Fatal("member selection must precede pagination")
+		}
+	}
+	for _, page := range []string{"/api/usage?members=1", requests} {
+		if body := get(webHost{}, page, 200); strings.Contains(body, "laptop") || strings.Contains(body, key) {
+			t.Fatal("web UI received a DSH identity")
+		}
+	}
+	if csv := get(folderOnly{}, "/api/usage/requests.csv?member="+key, 200); !strings.Contains(csv, "picked") || strings.Contains(csv, "large") {
+		t.Fatal("CSV did not follow the member filter")
+	}
+	// A desktop read must not decorate cached pages for callers that did not opt in.
+	if plain := get(folderOnly{}, "/api/usage/requests", 200); strings.Contains(plain, key) || strings.Contains(plain, "laptop") {
+		t.Fatal("member data leaked into an ordinary request page")
+	}
 	// A mapping edited independently of the log must be refreshed as well.
 	if _, err := db.Exec("UPDATE user SET username='renamed' WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
 	if got := get(folderOnly{}, path, 200); !strings.Contains(got, "renamed") || strings.Contains(got, "laptop") {
 		t.Fatal("DSH rename missing on refresh")
+	}
+	if got := get(folderOnly{}, requests+"&member="+key, 200); !strings.Contains(got, "renamed") || strings.Contains(got, "laptop") {
+		t.Fatal("member filter lost the original user on rename")
 	}
 	// A missing database must stay missing and leave the rest of Usage intact.
 	empty := t.TempDir()
