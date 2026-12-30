@@ -128,7 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
       const ag = await both();
       assert(ag.own > 100 && Math.abs(ag.on - ag.off - ag.own) <= 1, `the Artifacts tab grows by the section: ${JSON.stringify(ag)}`);
-      for (const tab of ["agents", "usage", "stats", "routing"]) {
+      for (const tab of ["agents", "usage", "stats", "routing", "share"]) {
         // the tab as app.css and fit read it (a tab with nothing to show,
         // as Usage here with no plan, has no button for setPanelTab)
         await page.evaluate((tab) => { document.body.dataset.ptab = tab; }, tab);
@@ -139,8 +139,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.evaluate(() => setPanelTab("art"));
       assert.equal(await page.locator("#panelArt").isVisible(), true);
 
-      // the panel's own width holds every tab's name, Allowances and
-      // Routing too, in every language
+      // the panel's own width holds every tab's name, Allowances,
+      // Routing and Share stats too, in every language
       await page.setViewportSize({ width: 440, height: 640 });
       const names = await page.evaluate(() => {
         const bar = document.querySelector("#ptabs"), usage = bar.querySelector('[data-ptab="usage"]'), was = usage.hidden;
@@ -150,7 +150,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         usage.hidden = was;
         return out;
       });
-      assert.deepEqual(names, { n: 5, cut: [], bar: true });
+      assert.deepEqual(names, { n: 6, cut: [], bar: true });
 
       // all of them deleted: shown again, the tab is gone and the panel is
       // on Agents (a show within two seconds of the last read keeps what

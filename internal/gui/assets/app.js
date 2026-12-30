@@ -91,7 +91,7 @@ let featuresOff = new Set(window.bootPrefs?.featuresOff || []);
 // out of the window and the panel's tabs, by the server's word (boot.js,
 // then /api/settings); usefor.js redraws on a change, and draws the rest
 let useForOff = new Set(window.bootPrefs?.useForHidden || []);
-const USEFOR_TABS = { art: "artifacts", stats: "usage", routing: "routing" };
+const USEFOR_TABS = { art: "artifacts", stats: "usage", routing: "routing", share: "usage" };
 const featureSel = () => [...featuresOff].map((id) => `[data-feature~="${id}"]`).join(",");
 const featureHides = (n) => { const sel = featureSel(); return !!sel && !!n?.closest(sel); };
 function featureStyle() {
@@ -4482,10 +4482,10 @@ function fit(extra = 0, glide) {
   if (mode !== "panel") return;
   const body = document.body, v = $("#view-agents"), tab = body.dataset.ptab, f = parseFloat, vs = getComputedStyle(v);
   delete body.dataset.ptab;
-  const n = { agents: extra, art: 0, usage: 0, stats: 0, routing: 0 };
+  const n = { agents: extra, art: 0, usage: 0, stats: 0, routing: 0, share: 0 };
   for (const c of v.children) {
     const cs = getComputedStyle(c), px = cs.display == "none" ? 0 : c.offsetHeight + f(cs.marginTop) + f(cs.marginBottom);
-    const o = { agentsLead: "agents", agents: "agents", panelArt: "art", panelQuota: "usage", panelUsage: "stats", panelRouting: "routing" }[c.id];
+    const o = { agentsLead: "agents", agents: "agents", panelArt: "art", panelQuota: "usage", panelUsage: "stats", panelRouting: "routing", panelShare: "share" }[c.id];
     for (const t in n) if (!o || o == t) n[t] += px;
   }
   const h = Math.ceil(body.clientHeight - v.offsetHeight + f(vs.paddingTop) + f(vs.paddingBottom) + n[n[tab] === undefined ? "agents" : tab]);
@@ -16874,6 +16874,7 @@ function setPanelTab(tab) {
   panelAge();
   syncTitle();
   window.panelRoutingShown?.();
+  window.panelShareShown?.();
   // the tab remembered is drawn as the page loads, before what the tab is drawn with,
   // further down, is set: a microtask later, when all of it is
   queueMicrotask(panelUseShown);
@@ -17002,6 +17003,8 @@ if (mode === "panel") {
   tabs.setAttribute("role", "tablist");
   for (const b of tabs.querySelectorAll("button")) {
     b.setAttribute("role", "tab");
+    // The DSH member list is confined to the local desktop.
+    if (web && b.dataset.ptab === "share") b.hidden = true;
     b.classList.toggle("uf-off", useForOff.has(USEFOR_TABS[b.dataset.ptab]));
     // Allowances picked is the reader opening them (#1588)
     b.onclick = () => { setPanelTab(b.dataset.ptab); if (panelTab === "usage") quotasOpened(); };

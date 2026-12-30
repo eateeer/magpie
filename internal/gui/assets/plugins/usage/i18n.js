@@ -2,6 +2,11 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Active members": "活跃成员",
+    "Unmatched oar": "未匹配的 oar 请求",
+    "Included in oar. Only sessions linked to one DSH member are assigned.": "这些请求已计入 oar 总量。无法确定所属成员的请求单列为未匹配。",
+    "No oar requests in this period.": "所选时段内没有 oar 请求。",
+    "Could not read shared usage. Try refreshing.": "无法读取共享用量，请刷新重试。",
     "{year} in review": "{year} 年度回顾",
     "days used": "使用天数",
     "Busiest: {day}": "调用最多：{day}",
@@ -331,6 +336,11 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "统计自网关用量记录与各 Agent 自己的会话文件 · {path}",
   },
   "zh-TW": {
+    "Active members": "活躍成員",
+    "Unmatched oar": "未配對的 oar 請求",
+    "Included in oar. Only sessions linked to one DSH member are assigned.": "已計入 oar 總量。僅在工作階段對應到唯一的 DSH 成員時歸類。",
+    "No oar requests in this period.": "所選時段內沒有 oar 請求。",
+    "Could not read shared usage. Try refreshing.": "無法讀取共享用量，請重新整理後再試。",
     "{year} in review": "{year} 年度回顧",
     "days used": "使用天數",
     "Busiest: {day}": "呼叫最多：{day}",
@@ -660,6 +670,11 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "統計自閘道用量記錄與各 Agent 自己的會話檔案 · {path}",
   },
   ja: {
+    "Active members": "利用メンバー",
+    "Unmatched oar": "未割り当ての oar",
+    "Included in oar. Only sessions linked to one DSH member are assigned.": "oar の集計に含まれます。対応する DSH メンバーが一人の場合のみ割り当てます。",
+    "No oar requests in this period.": "この期間に oar のリクエストはありません。",
+    "Could not read shared usage. Try refreshing.": "共有使用量を読み取れません。再読み込みしてください。",
     "{year} in review": "{year}年の振り返り",
     "days used": "利用日数",
     "Busiest: {day}": "最多の日：{day}",
@@ -989,6 +1004,11 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "ゲートウェイの使用量レポートと各エージェント自身のセッションファイルから集計 · {path}",
   },
   de: {
+    "Active members": "Aktive Mitglieder",
+    "Unmatched oar": "Nicht zugeordnet (oar)",
+    "Included in oar. Only sessions linked to one DSH member are assigned.": "In oar enthalten. Sitzungen werden nur bei eindeutiger Zuordnung einem DSH-Mitglied zugerechnet.",
+    "No oar requests in this period.": "Keine oar-Anfragen in diesem Zeitraum.",
+    "Could not read shared usage. Try refreshing.": "Die gemeinsame Nutzung konnte nicht gelesen werden. Bitte erneut laden.",
     "{year} in review": "{year} im Rückblick",
     "days used": "Tage genutzt",
     "Busiest: {day}": "Meiste Aufrufe: {day}",
@@ -1318,6 +1338,11 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "Aus Gateway-Nutzungsberichten und den eigenen Sitzungsdateien der Agenten gezählt · {path}",
   },
   ko: {
+    "Active members": "활성 멤버",
+    "Unmatched oar": "미배정 oar 요청",
+    "Included in oar. Only sessions linked to one DSH member are assigned.": "oar 합계에 포함돼요. DSH 멤버 한 명과 일치하는 세션만 배정해요.",
+    "No oar requests in this period.": "이 기간에 oar 요청이 없어요.",
+    "Could not read shared usage. Try refreshing.": "공유 사용량을 읽을 수 없어요. 새로고침해 주세요.",
     "{year} in review": "{year}년 돌아보기",
     "days used": "사용한 날",
     "Busiest: {day}": "가장 많은 날: {day}",

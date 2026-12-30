@@ -206,6 +206,14 @@ func usageUnread(rw http.ResponseWriter, err error) bool {
 }
 
 func usageRoutes(mux *http.ServeMux, w Windows) {
+	// A DSH user name stays on this desktop. The gateway and either
+	// browser host get neither the route nor the names in ordinary Usage.
+	if !isWeb(w) {
+		mux.HandleFunc("GET /api/usage/share", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
+			rw.Header().Set("Cache-Control", "no-store")
+			writeJSON(rw, memberBreakdown(r.Context(), periodOf(r.URL.Query().Get("period")), usageapi.ZoneOf(r)))
+		}))
+	}
 	mux.HandleFunc("GET /api/usage", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
 		// the days and hours of the reader's zone, which the page names
 		q := r.URL.Query()

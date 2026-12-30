@@ -77,12 +77,12 @@ function page(q) {
   };
 }
 
-function serve(lang, asked, opened, fitted = [], resize) {
+function serve(lang, asked, opened, fitted = [], resize, web = true) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${web}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/usage/requests") { asked.push(url.searchParams); return json(page(url.searchParams)); }
@@ -450,4 +450,74 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+}
+
+// The DSH split stays inside the tray. Verify the native panel's actual
+// tab order, late replies, accurate cache toggle and keyboard disclosure.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": shared usage in the tray", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    // Treat labels from the server as text, including markup-looking names.
+    const model = { name: "<b>model</b>", calls: 2, input: 90, output: 10, cache_read: 300, cache_write: 20 };
+    const other = { name: "small", calls: 1, input: 5, output: 3, cache_read: 2, cache_write: 0 };
+    const member = { name: "<i>example</i>", calls: 3, input: 95, output: 13, cache_read: 302, cache_write: 20, models: [model, other] };
+    const unknown = { ...other, name: "", models: [other] };
+    for (const [lang, title] of [["en", "Share stats"], ["zh", "共享统计"]]) {
+      const p = await browser.newPage({ viewport: { width: 380, height: 600 }, reducedMotion: "reduce" });
+      const errors = [], reads = [];
+      p.setDefaultTimeout(6000);
+      p.setDefaultNavigationTimeout(60000);
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.route("**/*", serve(lang, [], [], [], null, false));
+      // A slow 7-day read finishes after a different period was chosen.
+      let resume;
+      const hold = new Promise((done) => { resume = done; });
+      await p.route("**/api/usage/share?*", async (route) => {
+        const period = new URL(route.request().url()).searchParams.get("period");
+        reads.push(period);
+        if (period === "7d") await hold;
+        if (period === "30d") return route.fulfill({ status: 503, body: "busy" });
+        await route.fulfill({ json: period === "all" ? [] : [member, unknown] });
+      });
+      await p.goto("http://magpie.test/?mode=panel");
+      const tab = p.locator('[data-ptab="share"]'), panel = p.locator("#panelShare");
+      await tab.waitFor();
+      assert.equal(await tab.textContent(), title);
+      assert.deepEqual(await panel.locator("[data-seg]").allTextContents(),
+        lang === "zh" ? ["今天", "7 天", "30 天", "全部"] : ["Today", "7 days", "30 days", "All"]);
+      assert.equal(await tab.evaluate((b) => b.previousElementSibling.dataset.ptab), "routing");
+      assert.deepEqual(reads, []);
+      await tab.click();
+      const row = panel.locator("details").first();
+      await row.waitFor();
+      assert.equal(await p.locator("#agents").isVisible(), false);
+      assert.equal(await panel.locator("summary i, .ps-models b").count(), 0);
+      assert.deepEqual(await panel.locator(".ps-totals .v").allTextContents(), ["1", "4", "116"]);
+      await row.locator("summary").press("Enter");
+      await row.locator("div.ps-line").first().waitFor();
+      assert.equal(await row.locator("div.ps-line").count(), 2);
+      await panel.locator(".ps-cache").click();
+      assert.equal(await panel.locator(".ps-totals .v").last().textContent(), "440");
+      assert.equal(await panel.locator("details[open]").count(), 1);
+      assert.match(await row.locator("div.ps-line b").first().textContent(), /420/);
+      assert(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+      assert(await p.locator("#ptabs").evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+      const slow = p.waitForRequest((r) => r.url().includes("share?period=7d"));
+      await panel.locator('[data-seg="7d"]').click();
+      await slow;
+      await panel.locator('[data-seg="all"]').click();
+      resume();
+      await panel.locator(".none").filter({ hasText: "oar" }).waitFor();
+      await panel.locator('[data-seg="30d"]').click();
+      await panel.locator(".none").filter({ hasText: lang === "zh" ? "重试" : "refreshing" }).waitFor();
+      await panel.locator('[data-seg="today"]').click();
+      await row.waitFor();
+      await p.locator('[data-ptab="agents"]').click();
+      assert.equal(await panel.isVisible(), false);
+      assert.equal(await p.locator("#agents").isVisible(), true);
+      assert.deepEqual(errors, []);
+      await p.close();
+    }
+  });
 }

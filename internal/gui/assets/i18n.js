@@ -4,6 +4,7 @@
 // works. {name} slots are filled by t(str, vars).
 const I18N = {
   zh: {
+    "Share stats": "共享统计",
     "Labels": "标签",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 是一个链接：magpie 只接管文件夹，链接保持不动",
@@ -7425,6 +7426,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "额外请求体中「{f}」的值不是 JSON",
   },
   "zh-TW": {
+    "Share stats": "共享統計",
     "Labels": "標籤",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 是一個連結：magpie 只接管資料夾，連結保持不動",
@@ -14830,6 +14832,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "額外請求體中「{f}」的值不是 JSON",
   },
   ja: {
+    "Share stats": "共有統計",
     "Labels": "ラベル",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} はリンクです。magpie が引き継ぐのはフォルダーだけで、リンクはそのままにします",
@@ -22237,6 +22240,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "追加ボディの「{f}」が JSON ではありません",
   },
   de: {
+    "Share stats": "Freigaben",
     "Labels": "Labels",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} ist ein Link: magpie übernimmt nur Ordner und lässt einen Link, wie er ist",
@@ -29644,6 +29648,7 @@ const I18N = {
     "extra body's \"{f}\" is not JSON": "„{f}“ im zusätzlichen Body ist kein JSON",
   },
   ko: {
+    "Share stats": "공유 통계",
     "Labels": "라벨",
     // a Take over of a project's own skill turned down (library.TakeOverRefused)
     "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 항목은 링크예요. magpie는 폴더만 넘겨받고 링크는 그대로 둬요",

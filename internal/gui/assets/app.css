@@ -2677,6 +2677,34 @@ body.panel[data-ptab="routing"] :is(#agents, #panelArt, #panelQuota, #panelUsage
 body.panel[data-ptab="art"] :is(#agents, #panelQuota, #panelRouting, #panelUsage),
 body.panel[data-ptab="agents"] :is(#panelArt, #panelQuota, #panelRouting, #panelUsage) { display: none; }
 
+/* Fit the extra panel tab alongside the optional Artifacts and Allowances
+   tabs. A long localized label yields before the selected tab falls off. */
+.ptabs:has([data-ptab="share"]:not([hidden], .uf-off)) button { flex-basis: auto; min-width: 0; }
+.ptabs button > span { min-width: 0; white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+body.panel[data-ptab="share"] :is(#agents, #panelArt, #panelQuota, #panelUsage, #panelRouting) { display: none; }
+#panelShare, #panelShare .ps-content { flex: none; display: flex; flex-direction: column; gap: 8px; }
+#panelShare .ps-cache { color: var(--muted); background: var(--pill); padding: 3px 7px; border-radius: 6px; font-size: 11.5px; }
+#panelShare .ps-cache[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+#panelShare .ps-totals { grid-template-columns: 1fr 1fr 1.45fr; }
+#panelShare .ps-totals .v { white-space: normal; overflow-wrap: anywhere; }
+#panelShare .ps-totals .blk:last-child .v { color: var(--accent); }
+#panelShare .ps-member + .ps-member, #panelShare .ps-member > div { border-top: 1px solid var(--line-2); }
+#panelShare .ps-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#panelShare summary { list-style: none; }
+#panelShare summary::-webkit-details-marker { display: none; }
+#panelShare summary:focus-visible { outline-offset: -2px; }
+#panelShare summary:hover { background: var(--pill); }
+#panelShare .ps-name { flex: 1 1 28%; display: flex; gap: 5px; align-items: center; min-width: 0; font-weight: calc(600 + var(--ui-shift, 0)); }
+#panelShare .ps-name svg { flex: none; color: var(--muted); }
+#panelShare details[open] svg { transform: rotate(90deg); }
+#panelShare .ps-counts { display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--muted); }
+#panelShare .ps-counts b { color: var(--fg); }
+#panelShare .ps-models, #panelShare .ps-parts { flex-basis: 100%; margin-left: 17px; color: var(--muted); font-size: 11px; }
+#panelShare .ps-parts { display: flex; flex-wrap: wrap; gap: 2px 11px; color: var(--fg-2); }
+#panelShare div.ps-line { background: var(--card-2); padding-left: 27px; }
+#panelShare div.ps-line .ps-parts { margin-left: 0; }
+#panelShare .usage-note { padding: 0 2px; margin: 0; }
+
 /* ---- the panel's agents: one quiet line each, opened in place ------------ */
 /* icon · name · model · effort · chevron, the last three in columns of their
    own so the bars and chevrons line up down the list */

@@ -88,17 +88,20 @@ func newSummaryRun(p Period, now, first time.Time, historicalKeys map[string]boo
 // them.
 func (u *summaryRun) read(read func(func(Record)), fn func(Record)) {
 	read(func(r Record) {
-		if r.Time.Before(u.from) || after(u.until, r.Time) {
-			return
+		if u.keep(&r) {
+			fn(r)
 		}
-		r.renameBy(u.renamed)
-		// the user's clears; a call another computer passed on here is
-		// counted, as no copy of it from that computer is (cleared.go)
-		if u.cleared.clears(&r) {
-			return
-		}
-		fn(r)
 	})
+}
+
+// keep applies the same date bounds, renames and clears to the overview
+// and to the tray's split by member. Forwarded calls still count here.
+func (u *summaryRun) keep(r *Record) bool {
+	if r.Time.Before(u.from) || after(u.until, r.Time) {
+		return false
+	}
+	r.renameBy(u.renamed)
+	return !u.cleared.clears(r)
 }
 
 // summaryHosts is the first pass: the places each provider id went in the
